@@ -158,6 +158,14 @@ The worker has its settings in the Beets configuration.
 - While Discogs is down, an album that only it has looks like one without a
   match, and is not retried.
 - Deleting, replacing and rewriting tags have no undo. Keep a backup.
+- Plugins such as filetote copy files that Beets does not track, and these stay
+  when you delete an album. To delete them too, add them to what Beets counts as
+  clutter in `beets/config.yaml`. A folder that holds anything else stays whole.
+
+  ```yaml
+  clutter: ["Thumbs.DB", ".DS_Store", "origin.yaml", "*.log", "*.cue"]
+  ```
+
 
 ## Contributing
 

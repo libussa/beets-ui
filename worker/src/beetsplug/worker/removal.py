@@ -13,7 +13,7 @@ from beets import config
 from beets.dbcore.query import PathQuery
 from beetsplug.inbox import FEED, emit
 from beetsplug.worker.jobs import Refused, read
-from beetsplug.worker.library import connect, details, located, shown
+from beetsplug.worker.library import JUNK, details, located, others, shown
 
 PREFIX = "delete-"
 SETTLED = ("deleted", "failed")
@@ -48,6 +48,7 @@ def prepare(lib, album, revision, replaced_by=None):
     if replaced_by and not new:
         raise Refused("replacement_missing")
     kept = ("artist", "title", "year", "format", "tracks", "size", "folders")
+    kept += ("clutter",)
     report = {
         "id": PREFIX + uuid4().hex,
         "album_id": album,
@@ -64,16 +65,6 @@ def prepare(lib, album, revision, replaced_by=None):
 def paths(lib, album):
     files = [located(lib, item.path) for item in album.items()]
     return files, [located(lib, album.artpath)] if album.artpath else []
-
-
-def others(lib, album):
-    """Every file the library uses for anything but this album."""
-    with connect(lib) as db:
-        rows = [
-            *db.execute("SELECT path FROM items WHERE album_id IS NOT ?", [album.id]),
-            *db.execute("SELECT artpath FROM albums WHERE id != ?", [album.id]),
-        ]
-    return [path for [path] in rows if path]
 
 
 def obstacle(lib, key, revision, sources):
@@ -104,7 +95,7 @@ def objection(lib, album, sources):
         return resolve(path.parent), path.name
 
     mine = {place(path) for path in files + art}
-    if any(place(located(lib, path)) in mine for path in others(lib, album)):
+    if any(place(located(lib, path)) in mine for path in others(lib, album.id)):
         return "shared_files"
     return None
 
@@ -135,8 +126,10 @@ def run(lib, key, sources):
     # as a name that is not valid UTF-8 would make the report unreadable.
     present = [os.fsencode(path).hex() for path in files + art if path.exists()]
     emit(report, "deleting", files=present, added=album.added)
-    # Other patterns would let Beets delete files along with the folder.
-    config["clutter"] = ["Thumbs.DB", ".DS_Store"]
+    # Beets deletes what counts as clutter along with the folder. The revision
+    # that was just checked covers the files that were named.
+    if not details(lib, album.id)["clutter"]:
+        config["clutter"] = JUNK
     with lib.transaction():
         try:
             album.remove(delete=True)

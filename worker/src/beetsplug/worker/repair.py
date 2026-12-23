@@ -6,9 +6,8 @@ from pathlib import Path
 
 from beets import plugins
 from beetsplug.worker.jobs import Refused
-from beetsplug.worker.library import letters, located
+from beetsplug.worker.library import letters, located, others
 from beetsplug.worker.missed import albums, read_all
-from beetsplug.worker.removal import others
 from beetsplug.worker.tasks import COVER, FIND, tell, told
 
 CLOSE = 3  # Seconds that two copies of a track can differ in length
@@ -38,7 +37,7 @@ def coverable(lib, key):
         raise Refused("folder_missing")
     real = os.path.realpath(folder)
     if any(
-        os.path.realpath(located(lib, p).parent) == real for p in others(lib, album)
+        os.path.realpath(located(lib, p).parent) == real for p in others(lib, album.id)
     ):
         raise Refused("shared_folder")
     return album

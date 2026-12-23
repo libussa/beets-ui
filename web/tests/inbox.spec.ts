@@ -364,6 +364,7 @@ test('delete an album only after confirming it', async ({ page }) => {
   await album.getByRole('button', { name: 'Delete album' }).click()
   const confirm = album.getByRole('group', { name: 'Confirm deletion' })
   await expect(confirm).toContainText(/Cobalt by Tomas Gray, \d+ tracks, [\d.]+ MB/)
+  await expect(confirm).toContainText('This cannot be undone here. This also deletes origin.yaml.')
   await expect(confirm).toContainText(/if you still have it, is not touched: \/downloads\//)
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)
@@ -421,6 +422,7 @@ test('compare a duplicate, then keep both or replace the old album', async ({ pa
 
   await details.getByRole('button', { name: 'Replace album #487' }).click()
   await expect(confirm).toContainText(/then delete Parallel Lines by North Arcade \(album #487, 11 tracks, [\d.]+ MB\)/)
+  await expect(confirm).toContainText('This also deletes origin.yaml.')
   await confirm.getByRole('button', { name: 'Import and replace' }).click()
   await expect(details).toHaveCount(0)
   await page.goto('/#activity')

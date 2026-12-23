@@ -158,7 +158,7 @@ class ReviewSession(ImportSession):
         album = task.album
         taken = {
             os.path.realpath(library.located(lib, path).parent)
-            for path in removal.others(lib, album)
+            for path in library.others(lib, album.id)
         }
         for item in task.imported_items():
             if os.path.realpath(Path(os.fsdecode(item.destination())).parent) in taken:

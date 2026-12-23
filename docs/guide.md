@@ -71,8 +71,9 @@ What each part of the UI does, and what it does to your files. See the
   details**. Anything that was not recorded at the time shows as unknown.
 - **Delete album**, at the end of an album's details, removes it from the
   library and its files from disk, after you confirm. The original download
-  is not touched. Logs and other files that Beets does not track stay, and
-  are listed with the result. **Activity** keeps a list of deletions.
+  is not touched. Other files that Beets does not track, such as logs, stay
+  and are listed with the result, unless your Beets setting `clutter` names
+  them. Those go with the folder, and the confirmation lists them. **Activity** keeps a list of deletions.
 
 **Pause imports**, under the header indicator, makes new downloads wait until
 you resume. An import that is running finishes first. What you ask for in the

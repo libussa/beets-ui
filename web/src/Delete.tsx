@@ -30,6 +30,11 @@ function heading(removal: Removal) {
   return states[removal.status]
 }
 
+/** Files that Beets does not track, but deletes with the folder. */
+export function Clutter({ album }: { album: AlbumDetails }) {
+  return album.clutter?.length ? <> This also deletes {album.clutter.join(', ')}.</> : null
+}
+
 export function Delete({
   album,
   source,
@@ -72,6 +77,7 @@ export function Delete({
             </strong>
             , {album.items.length} {album.items.length === 1 ? 'track' : 'tracks'}, {megabytes(album.size)}, from
             the library and from disk? This cannot be undone here.
+            <Clutter album={album} />
           </p>
           <p>
             The original download, if you still have it, is not touched

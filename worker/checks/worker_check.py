@@ -297,7 +297,7 @@ if part == "scan":
         settings.write("  missed_minutes: 0.02\n")
 if part == "delete":
     with (config / "config.yaml").open("a") as settings:
-        settings.write("clutter: ['*.log']\n")
+        settings.write("clutter: [origin.yaml, scans, '*.log']\n")
 if part == "providers":
     catalog["search"] = {name: [] for name in names}
     catalog["discogs"] = {
@@ -1289,15 +1289,32 @@ def deletion():
             if not any(Path(os.fsdecode(path)).is_relative_to(d) for d in dirs)
         }
 
-    # Another file in the folder stays and is named, whatever its name or the
-    # patterns that Beets would delete along with an empty folder.
-    log = Path(os.fsdecode(bytes(folder["Gone"]) + b"/rip\xe9.log"))
+    def clutter(name):
+        return get(f"albums/{album[name]}")[1]["clutter"]
+
+    # Clutter is named before it goes with the folder, unless something else has
+    # to stay there. Then all of it stays, and is named afterwards.
+    log = Path(os.fsdecode(bytes(folder["Gone"]) + b"/rip\xe9.txt"))
     log.write_text("log")
+    (folder["Gone"] / "scans").mkdir()
+    (folder["Gone"] / "scans/front.png").write_text("scan")
+    old = get(f"albums/{album['Gone']}")[1]["revision"]
+    assert clutter("Gone") == []
+    log.rename(log.with_suffix(".log"))
+    assert clutter("Gone") == ["rip\ufffd.log", "scans/front.png"]
+    assert delete(album["Gone"], old) == (409, "album_changed")
+    lib = Library(str(config / "test.db"), "/music")
+    lib.add(Item(path=bytes(folder["Gone"]) + b"/scans/front.png"))  # Of another
+    assert clutter("Gone") == []
+    with lib.transaction() as tx:
+        tx.mutate("DELETE FROM items WHERE album_id IS NULL")
+    shutil.rmtree(folder["Gone"] / "scans")
+    log.with_suffix(".log").rename(log)
     status, key = delete(album["Gone"])
     assert status == 202
     status, reason, _, report = deleted(key)
     assert (status, reason) == ("deleted", None), report
-    assert report["left"] == [str(folder["Gone"] / "rip\ufffd.log")]
+    assert report["left"] == [str(folder["Gone"] / "rip\ufffd.txt")]
     log.unlink()
     folder["Gone"].rmdir()
     assert file_hashes(Path("/music")) == remaining("Gone")
@@ -1361,6 +1378,10 @@ def deletion():
         assert deleted(key)[:2] == ("failed", "nothing_deleted")
 
     # Killed or failed halfway. The album stays listed, so it can be deleted again.
+    # Its clutter goes with the last track.
+    for name in ("Killed", "Halted"):
+        (folder[name] / "origin.yaml").write_text("origin")
+        assert clutter(name) == ["origin.yaml"]
     for name, how in (("Killed", "removed"), ("Stuck", "raise"), ("Halted", "both")):
         plan.write_text("removed both" if how == "both" else how)
         key = delete(album[name])[1]
@@ -1372,7 +1393,9 @@ def deletion():
         assert len(report["left"]) == 1
         found = get(f"albums/{album[name]}")[1]
         assert [t["size"] is None for t in found["items"]] == [True, False]
-        assert deleted(delete(album[name])[1])[0] == "deleted"
+        status, _, _, report = deleted(delete(album[name])[1])
+        assert status == "deleted" and not report["left"]
+        assert not folder[name].exists()
     assert file_hashes(Path("/music")) == remaining("Gone", "Killed", "Stuck", "Halted")
 
     # Finished, but another album took the ID before a new worker could look.

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Import, request } from './Accept'
+import { Clutter } from './Delete'
 import { type AlbumDetails, type Candidate, chosen, duration, type Job, megabytes, timestamp, title } from './data'
 
 type Tracks = AlbumDetails['items']
@@ -207,6 +208,7 @@ function Against({
           </strong>{' '}
           (album #{id}, {album.items.length} tracks, {megabytes(album.size)}) from the library and from disk? It is
           deleted only after the new files are checked, and that cannot be undone.
+          <Clutter album={album} />
           {fewer > 0 && ` The new album has ${fewer} fewer ${fewer === 1 ? 'track' : 'tracks'}.`}
         </Answer>
       )}

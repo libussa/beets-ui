@@ -366,8 +366,11 @@ so an album that changed since you saw it is not deleted.
 Beets then removes it, like `beet remove -a -d id:ID`. That deletes any file
 the library names, so the worker first refuses when a file resolves outside
 the music directory, is inside a reported download, belongs to another album
-or cannot be deleted. It never deletes a folder that still holds other
-files. It cannot recognize a download inside the music directory that was
+or cannot be deleted. A folder that still holds other files stays, unless
+all of them are `clutter` in the Beets configuration. Those go with it.
+`GET /albums/ID` names them under `clutter`, and the hash covers them, so one
+that appears later stops the deletion. If one is a file of another album, all
+of them stay. It cannot recognize a download inside the music directory that was
 never reported.
 
 If deleting stops halfway, the album stays in the library with the files it

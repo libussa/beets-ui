@@ -533,6 +533,7 @@ def details(albums, key):
         "items": items,
         "missing": None,
         "covered": not first,
+        "clutter": ["origin.yaml"],
         "revision": f"{key:064x}",
         "incremental": True,
     }

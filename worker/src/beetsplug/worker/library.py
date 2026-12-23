@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from beets import config
+from beets.util import fnmatch_all
 from beetsplug.inbox import picture
 from unidecode import unidecode
 
@@ -23,6 +24,8 @@ ORDERS = {
     "year": "year DESC, unidecode(albumartist) COLLATE NOCASE, album, id",
 }
 PAGE = 200
+# Clutter by default in Beets. These go without a mention.
+JUNK = ["Thumbs.DB", ".DS_Store"]
 
 
 def get(lib, path, params):
@@ -190,7 +193,54 @@ def size(path):
         return None
 
 
-def revision(album, items, files):
+def others(lib, key):
+    """Every file the library uses for anything but this album."""
+    with connect(lib) as db:
+        rows = [
+            *db.execute("SELECT path FROM items WHERE album_id IS NOT ?", [key]),
+            *db.execute("SELECT artpath FROM albums WHERE id != ?", [key]),
+        ]
+    return [path for [path] in rows if path]
+
+
+def clutter(lib, key, files, art):
+    """The files that Beets would delete along with the folders of an album, going
+    by its setting for clutter. If one belongs to another album, all of them stay."""
+    patterns = [os.fsencode(name) for name in config["clutter"].as_str_seq()]
+    root = Path(os.path.normpath(os.fsdecode(lib.directory)))
+    files = [Path(os.path.normpath(file)) for file in files]
+    gone, found = {*files, *art}, []
+    for folder in {file.parent for file in files}:
+        for parent in [folder, *folder.parents]:
+            if parent in gone:
+                continue
+            if parent.is_symlink() or root not in parent.parents:
+                break
+            try:
+                rest = [path for path in parent.iterdir() if path not in gone]
+            except OSError:
+                break
+            if not fnmatch_all([os.fsencode(path.name) for path in rest], patterns):
+                break
+            for path in rest:
+                inside = [path]
+                if path.is_dir() and not path.is_symlink():
+                    inside = [
+                        p for p in path.rglob("*") if p.is_symlink() or p.is_file()
+                    ]
+                found += inside
+            gone.add(parent)
+    found = [path for path in found if path.name not in JUNK]
+    if found:
+        names = {path.name for path in found}
+        used = [located(lib, path) for path in others(lib, key)]
+        used = {os.path.realpath(path) for path in used if path.name in names}
+        if any(os.path.realpath(path) in used for path in found):
+            return []
+    return sorted(found)
+
+
+def revision(album, items, files, extra):
     """Changes with the album, its tracks or their files, or if the ID is reused."""
     facts = [album["id"], album["added"], os.fsdecode(album["artpath"] or b"")]
     for item, file in zip(items, files, strict=True):
@@ -199,6 +249,7 @@ def revision(album, items, files):
             facts += [item["id"], str(file), stat.st_size, stat.st_mtime_ns]
         except OSError:
             facts += [item["id"], str(file), None]
+    facts += map(str, extra)
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
@@ -226,6 +277,9 @@ def details(lib, key):
     tracks = [
         track(item, file, file.name) for item, file in zip(items, files, strict=True)
     ]
+    art = [located(lib, album["artpath"])] if album["artpath"] else []
+    extra = clutter(lib, key, files, art)
+    parent = os.path.commonpath([file.parent for file in files])
     return {
         **summary(album, len(items), ",".join({i["format"] or "" for i in items})),
         "label": album["label"] or None,
@@ -238,9 +292,11 @@ def details(lib, key):
         "size": sum(track["size"] or 0 for track in tracks),
         "items": tracks,
         "missing": lacking(items) or None,
-        "covered": bool(album["artpath"]) and located(lib, album["artpath"]).is_file(),
+        "covered": any(path.is_file() for path in art),
+        # Deleting the album deletes these too.
+        "clutter": [shown(os.path.relpath(path, parent)) for path in extra],
         # What a request to delete the album must repeat.
-        "revision": revision(album, items, files),
+        "revision": revision(album, items, files, extra),
         # Beets then skips folders it imported before, even without this album.
         "incremental": config["import"]["incremental"].get(bool),
     }
