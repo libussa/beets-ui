@@ -60,7 +60,7 @@ class Worker:
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
         self.scan = Scan(lib, age)
-        self.watcher = None  # Set when the worker also takes new downloads
+        self.watcher = None  # Takes new downloads
         self.interrupted = [
             job["id"]
             for job in attempts()
@@ -472,7 +472,7 @@ class Worker:
         found = [
             (folders, audio)
             for folders, audio in missed.find(self.downloads, known, self.age)
-            if not self.watcher or not self.watcher.takes(folders, known)
+            if not self.watcher.takes(folders, known)
         ]
         if not found:
             return

@@ -1,12 +1,13 @@
-"""Import new downloads without being asked, as an option of the worker.
+"""Import new downloads, which a client announces or the worker finds itself.
 
-What is in the download folders when this is first turned on only ever gets
+Finding them is an option of the worker. What is in the download folders when this is first turned on only ever gets
 reported. The folders themselves are the list of what is new since, so nothing
 that lands while the worker is down is lost.
 """
 
 import json
 import os
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +16,7 @@ from uuid import uuid4
 from beets import logging
 from beetsplug.inbox import FEED, discs, emit, publish, source_data
 from beetsplug.worker import missed
-from beetsplug.worker.jobs import attempts, covers, folders
+from beetsplug.worker.jobs import Refused, attempts, covers, folders
 
 log = logging.getLogger("beets")
 BASELINE = "watched"  # Without .json, as it is no import report
@@ -51,10 +52,11 @@ def baseline():
 
 
 def forget():
-    """Leave nothing behind when turned off, as it can be off for long."""
+    """Leave nothing it found behind when turned off, as that can be for long."""
     (FEED / BASELINE).unlink(missing_ok=True)
     for job in waiting():
-        emit(job, "needs_review", "missed")
+        if not job.get("announced"):
+            emit(job, "needs_review", "missed")
 
 
 def waiting():
@@ -67,19 +69,25 @@ def waiting():
 
 
 class Watcher:
-    def __init__(self, worker, settle, wait_for, wait):
+    def __init__(self, worker, finds, settle, wait_for, wait):
         self.worker = worker
+        self.finds = finds  # Or only takes what is announced
         self.settle = settle  # Seconds without a change
         self.wait_for = wait_for  # A file that lands after the music, or ""
         self.wait = wait  # Seconds to give that file
+        if not finds:
+            forget()
         self.old = baseline()
+        self.announced = threading.Event()
         self.seen = {}  # What each new download looked like, and since when
         self.problem = None
         self.looked = None
         self.began = time.time()
 
     def state(self):
-        """Whether it works, and otherwise since when it does not."""
+        """Whether finding works, and otherwise since when it does not."""
+        if not self.finds:
+            return None
         problem = self.problem
         if time.time() - (self.looked or self.began) > STALLED:
             problem = problem or {"error": "stalled"}
@@ -97,14 +105,15 @@ class Watcher:
                 self.problem = {"error": "failed"}
             if not self.problem or self.problem["error"] == "empty":
                 self.looked = time.time()
-            time.sleep(min(POLL, self.settle))
+            self.announced.wait(min(POLL, self.settle))
+            self.announced.clear()
 
     def look(self):
         """Report what is new, then queue what is ready. Returns what is wrong."""
         ready, problem = [], None
         for root in self.worker.downloads:
             try:
-                if root in self.old:
+                if root in self.old or not self.finds:
                     os.listdir(root)
                 elif found := below(root):
                     self.old[root] = found
@@ -116,7 +125,7 @@ class Watcher:
                 ready.append(root)
             except OSError:
                 problem = {"error": "missing", "folder": root}
-        new = self.report(ready)
+        new = self.report(ready) if self.finds else {j["source"] for j in waiting()}
         self.queue(ready)
         self.seen = {key: seen for key, seen in self.seen.items() if key in new}
         return problem
@@ -153,11 +162,54 @@ class Watcher:
                 found = source_data([*map(Path, whole)], items) if items else {}
             except OSError:
                 continue  # Still being moved
-            job = {"id": uuid4().hex, "source": whole[0], "history": [], **found}
-            job |= {"folders": whole, "covers": sorted(covered), "watched": True}
-            emit(job, "waiting")
+            self.add(whole, covered, found)
             known |= covered
         return new | {job["source"] for job in waiting()}
+
+    def add(self, whole, covered, found, announced=False):
+        """Let one download wait for its import, unless it is known by now."""
+        with self.worker.deciding:
+            if covered & self.worker.known():
+                return None
+            job = {"id": uuid4().hex, "source": whole[0], "history": [], **found}
+            job |= {"folders": whole, "covers": sorted(covered), "watched": True}
+            job["announced"] = announced
+            emit(job, "waiting")
+            return job["id"]
+
+    def announce(self, folder):
+        """Take a download that a client says is finished, without waiting for it
+        to settle. What was reported before stays with the user."""
+        path = Path(os.path.normpath(folder))
+        roots = [Path(root) for root in self.worker.downloads]
+        inside = any(
+            root in path.parents and path.resolve().is_relative_to(root.resolve())
+            for root in roots
+        )
+        if not inside:
+            raise Refused("outside_downloads")
+        if not path.is_dir():
+            raise Refused("no_folder")
+        taken, found = None, False
+        for paths, audio in missed.within(path):
+            found = True
+            whole, covered = grouped(paths)
+            with self.worker.deciding:
+                early = [job for job in waiting() if covers(job) & covered]
+                for job in early:
+                    publish(job["id"] + ".json", {**job, "announced": True})
+                    taken = taken or job["id"]
+            if early:
+                continue
+            items = missed.read_all(audio)
+            data = source_data([*map(Path, whole)], items) if items else {}
+            taken = taken or self.add(whole, covered, data, announced=True)
+        if not found:
+            raise Refused("no_album")
+        if not taken:
+            raise Refused("already_known")
+        self.announced.set()
+        return taken
 
     def queue(self, ready):
         """Queue one download at a time, so requests of the user come between."""
@@ -170,6 +222,9 @@ class Watcher:
                 continue  # The disk rather than this download
             if not all(Path(folder).is_dir() for folder in folders(job)):
                 emit(job, "needs_review", "source_missing")
+                continue
+            if job["announced"]:
+                self.worker.begin(job)
                 continue
             try:
                 if not self.still(job["source"], covers(job)):

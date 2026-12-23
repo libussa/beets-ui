@@ -1,4 +1,4 @@
-"""The private HTTP API that the UI calls, for one token."""
+"""The private HTTP API that the UI calls, and a download client for one part."""
 
 import hmac
 import json
@@ -8,7 +8,7 @@ from datetime import datetime
 from functools import partial
 from http.server import BaseHTTPRequestHandler
 from importlib.metadata import PackageNotFoundError, version
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 from uuid import UUID
 
 from beets import logging
@@ -88,7 +88,17 @@ def arguments(operation, body):
     raise ValueError
 
 
-def handler(worker, token):
+def announced(body):
+    """The folder of a finished download, as a form, which a shell can send."""
+    [folder] = parse_qs(body.decode(), strict_parsing=True, errors="surrogateescape")[
+        "folder"
+    ]
+    if not folder.startswith("/") or "\0" in folder:
+        raise ValueError
+    return (folder,)
+
+
+def handler(worker, token, limited=None):
     actions = {
         **{name: partial(worker.request, name) for name in DECISIONS},
         "scan": worker.scan.start,
@@ -99,14 +109,16 @@ def handler(worker, token):
         "find": worker.find,
         "refresh": worker.refresh,
         "retag": worker.retag,
+        "import": worker.watcher.announce,
     }
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
-        def allowed(self):
-            given = self.headers.get("Authorization", "")
-            return hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
+        def allowed(self, *more):
+            given = self.headers.get("Authorization", "").encode()
+            known = [f"Bearer {name}".encode() for name in (token, *more) if name]
+            return any(hmac.compare_digest(given, name) for name in known)
 
         def do_GET(self):
             if not self.allowed():
@@ -141,20 +153,28 @@ def handler(worker, token):
             self.send(200, "image/" + kind.replace("jpg", "jpeg"), data)
 
         def do_POST(self):
-            if not self.allowed():
-                return self.reply(401, error="unauthorized")
             operation = self.path.removeprefix("/")
+            if not self.allowed(*[limited] * (operation == "import")):
+                return self.reply(401, error="unauthorized")
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                if operation not in actions or not 0 < size < 1024:
+                # An encoded path is up to three times as long as the path.
+                most = 16384 if operation == "import" else 1024
+                if operation not in actions or not 0 < size < most:
                     raise ValueError
-                given = arguments(operation, json.loads(self.rfile.read(size)))
+                body = self.rfile.read(size)
+                if operation == "import":
+                    given = announced(body)
+                else:
+                    given = arguments(operation, json.loads(body))
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
             try:
                 self.reply(202, attempt=actions[operation](*given))
             except Refused as error:
                 self.reply(409, error=str(error))
+            except OSError:
+                self.reply(503, error="unreadable")
 
         def reply(self, status, **body):
             self.send(status, "application/json", json.dumps(body).encode())

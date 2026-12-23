@@ -27,15 +27,22 @@ def imported():
 
 
 def albums(downloads):
-    """Every folder with audio, and its audio files. Links could point anywhere,
-    and loose files in the root are no album."""
+    """The albums in the download folders. Loose files in one are no album."""
     for root in downloads:
+        for folders, audio in within(root):
+            if folders[0] != Path(root):
+                yield folders, audio
+
+
+def within(*roots):
+    """Every folder with audio, and its audio files. Links could point anywhere."""
+    for root in roots:
         for found, files in albums_in_dir(os.fsencode(root)):
             folders = [Path(os.fsdecode(path)) for path in found]
             audio = [Path(os.fsdecode(path)) for path in files]
             audio = [path for path in audio if path.suffix.lower() in AUDIO]
             linked = any(path.is_symlink() for path in folders + audio)
-            if audio and folders[0] != Path(root) and not linked:
+            if audio and not linked:
                 yield folders, audio
 
 

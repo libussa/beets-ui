@@ -95,9 +95,8 @@ The UI and the plugins are released together, so update both at once.
    docker compose up -d
    ```
 
-5. Import an album. Run this from your download client for each finished
-   download. The lock keeps it from running beside an import of the UI. To let
-   the worker do this for you, see [Watch for downloads](#watch-for-downloads).
+5. Import an album. The lock keeps this from running beside an import of the
+   UI. The next section does it for each finished download.
 
    ```bash
    docker compose exec -u abc beets flock /config/import.lock beet import -q "/downloads/ALBUM"
@@ -121,16 +120,42 @@ old plugins stay in the Beets container. The UI warns when the two differ.
 docker compose pull && docker compose up -d --force-recreate
 ```
 
-### Watch for downloads
+### Import finished downloads
 
-With `watch: yes` under `worker` in the Beets configuration, the worker imports
-what is new in `downloads`. A strong match goes into the library, and anything
-else waits in the inbox. It also catches up on what landed while it was down.
+A strong match goes into the library, and anything else waits in the inbox.
+There are two ways to get there. You can use both, but stop any other watcher.
+
+**Let the download client say so.** It knows best when a download is complete.
+Give it a token that can do nothing else, and recreate the Beets container:
+
+```bash
+echo "BEETS_UI_IMPORT_TOKEN=$(openssl rand -hex 32)" >> .env
+```
+
+Then have it run this when a download finishes, from a container on the same
+Docker network. For qBittorrent, save it as a script and set *Run external
+program on torrent finished* to `sh /config/import.sh "%F"`.
+
+```sh
+#!/bin/sh
+# The folder as the client sees it, then as Beets does.
+curl -sS --retry 5 --retry-connrefused \
+  -H "Authorization: Bearer TOKEN" \
+  --data-urlencode "folder=/downloads/${1#/path/in/the/client/}" \
+  http://beets:8338/import
+```
+
+A download that finishes while the worker is down for longer is reported later,
+as one that was never imported.
+
+**Let the worker look for them.** Set `watch: yes` under `worker` in the Beets
+configuration. It imports what is new in `downloads` once the files are still,
+and catches up on what landed while it was down. Let your client move finished
+albums into the folder.
 
 What is already there when you turn it on is only reported, never imported by
 itself. If the folder is empty at that time, this applies to the first download
-as well. Use one watcher only, so stop any other first, and let your download
-client move finished albums into the folder.
+as well.
 
 ## Settings
 
@@ -144,7 +169,8 @@ The UI image takes these variables.
 | `BEETS_UI_DB` | `/data/ui.sqlite` | History and decisions. Keep `/data` in a volume. |
 | `BEETS_UI_DEMO` | `0` | `1` shows invented albums instead. |
 
-The worker has its settings in the Beets configuration.
+The worker reads `BEETS_UI_WORKER_TOKEN` too, and `BEETS_UI_IMPORT_TOKEN` for a
+download client. Its other settings are in the Beets configuration.
 
 | Setting | Default | |
 | --- | --- | --- |

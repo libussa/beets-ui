@@ -15,7 +15,7 @@ from beets import plugins, ui
 from beetsplug.worker.api import handler
 from beetsplug.worker.service import Worker
 from beetsplug.worker.session import ReviewSession, run
-from beetsplug.worker.watching import Watcher, forget
+from beetsplug.worker.watching import Watcher
 
 
 class WorkerPlugin(plugins.BeetsPlugin):
@@ -87,19 +87,17 @@ class WorkerPlugin(plugins.BeetsPlugin):
         if watch and not downloads:
             raise ui.UserError("Name the folders to watch in worker.downloads")
         worker = Worker(lib, lock, delays, downloads, age)
-        if watch:
-            awaited = self.config["wait_for"].as_str()
-            wait = self.config["wait_seconds"].as_number()
-            worker.watcher = Watcher(worker, settle, awaited, wait)
-        else:
-            forget()
+        awaited = self.config["wait_for"].as_str()
+        wait = self.config["wait_seconds"].as_number()
+        worker.watcher = Watcher(worker, watch, settle, awaited, wait)
+        # For a download client, which has no business deleting albums.
+        limited = os.getenv("BEETS_UI_IMPORT_TOKEN")
         address = (self.config["host"].as_str(), self.config["port"].get(int))
-        with ThreadingHTTPServer(address, handler(worker, token)) as server:
+        with ThreadingHTTPServer(address, handler(worker, token, limited)) as server:
             signal.signal(signal.SIGTERM, worker.stop)
             signal.signal(signal.SIGINT, worker.stop)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             threading.Thread(target=worker.watch, daemon=True).start()
-            if watch:
-                threading.Thread(target=worker.watcher.run, daemon=True).start()
+            threading.Thread(target=worker.watcher.run, daemon=True).start()
             worker.work()
             server.shutdown()

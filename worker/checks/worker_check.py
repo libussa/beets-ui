@@ -68,7 +68,7 @@ parts = {
     "pause": ["Good", "Later"],
     "watch": [
         *("Old", "New", "Named", "Weak", "Down", "Grows", "Later", "Killed", "Paused"),
-        *("Disc CD1", "Disc CD2", "Off"),
+        *("Disc CD1", "Disc CD2", "Off", "Sooner", "Told é+&", "Wait"),
     ],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
@@ -255,7 +255,12 @@ def accept(name, album=None):
 
 def start():
     process = subprocess.Popen(
-        ["beet", "worker"], env={**os.environ, "BEETS_UI_WORKER_TOKEN": "secret"}
+        ["beet", "worker"],
+        env={
+            **os.environ,
+            "BEETS_UI_WORKER_TOKEN": "secret",
+            "BEETS_UI_IMPORT_TOKEN": "limited",
+        },
     )
     for _ in range(100):
         try:
@@ -2050,6 +2055,21 @@ def watching():
         if folder:
             link.symlink_to(folder)
 
+    def announce(folder, token="limited"):
+        """What the script of a download client sends."""
+        (config / "header").write_text(f"Authorization: Bearer {token}")
+        command = ["curl", "-sS", "-w", "\n%{http_code}", "-H", "@/config/header"]
+        command += ["--data-urlencode", f"folder={link / folder}"]
+        answer = subprocess.run(
+            [*command, "http://127.0.0.1:8338/import"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        body, status = answer.rsplit("\n", 1)
+        body = json.loads(body)
+        return int(status), body.get("error") or body["attempt"]
+
     # An empty folder can be a disk that is not mounted, so nothing counts as old.
     source("Old")
     source("Disc CD1")
@@ -2108,6 +2128,11 @@ def watching():
         assert not jobs("Grows")
     assert result("Grows")[0] == "imported"
 
+    # A client says it is done, so nothing waits for the file or for quiet.
+    source("Sooner")
+    assert announce("Sooner")[0] == 202
+    assert waited(result("Sooner")[2]) < 3 and len(jobs("Sooner")) == 1
+
     # Shown during a pause, and imported after it.
     assert post("x", None, operation="pause", paused=True) == (202, None)
     source("Paused")
@@ -2140,6 +2165,36 @@ def watching():
     assert state() is None and not (feed / "watched").exists()
     source("Off")
     assert result("Off")[:2] == ("needs_review", "missed")
+
+    # Announcing works without it, for new albums in the download folders only.
+    assert announce("Off") == (409, "already_known")
+    assert announce("Nowhere") == (409, "no_folder")
+    assert announce("Off/1.flac") == (409, "no_folder")
+    for folder in ("", "..", "../plugins", "/music"):
+        assert announce(folder) == (409, "outside_downloads"), folder
+    (link / "way").symlink_to("/music")
+    assert announce("way") == (409, "outside_downloads")
+    (link / "way").unlink()
+    assert announce("Off", "wrong") == (401, "unauthorized")
+    limited = {"token": "limited", "operation": "delete", "album": 1, "revision": "x"}
+    assert post(None, None, **limited) == (401, "unauthorized")
+    source("Told é+&")
+    status, attempt = announce("Told é+&")
+    assert status == 202
+    assert outcome(attempt)[0] == "imported"
+    assert announce("Told é+&") == (409, "already_known")
+    # One announced during a pause is not forgotten when the worker stops.
+    assert post("x", None, operation="pause", paused=True) == (202, None)
+    source("Wait")
+    status, attempt = announce("Wait")
+    assert status == 202 and announce("Wait") == (202, attempt)
+    worker.send_signal(signal.SIGTERM)
+    assert worker.wait(20) == 0
+    worker = start()
+    time.sleep(3)
+    assert [s["status"] for s in jobs("Wait")[-1]["history"]] == ["waiting"]
+    assert post("x", None, operation="pause", paused=False) == (202, None)
+    assert outcome(attempt)[0] == "imported"
     downloads = {
         path: value
         for path, value in file_hashes(root).items()

@@ -219,9 +219,11 @@ Moving watching into the worker was postponed here. See v0.13.
 
 ### v0.13 — Watch for downloads
 
-**Built**, off by default, and not yet used on the live server. The worker can
-import new downloads by itself, so it needs no watcher on the host and catches
-up on what landed while it was down. These rules hold:
+**Built**, and not yet used on the live server. The worker can import new
+downloads, so it needs no watcher on the host. A download client can announce
+each one once it is complete, with a token for nothing else. As an option, off
+by default, the worker looks for them itself, and catches up on what landed
+while it was down. These rules hold:
 
 - What is there when it is first turned on is only reported. That list never
   comes from an empty or missing folder, and is not taken again when a disk
@@ -232,7 +234,8 @@ up on what landed while it was down. These rules hold:
   not imported again.
 - The shared lock stays, for imports by hand. Use a single active watcher.
 
-Left to do: switch the live server over, and keep its systemd service installed
+Left to do: call the worker from the script on the live server that writes
+`origin.yaml` when a torrent completes, and keep its systemd service installed
 but stopped until a few real downloads went through. The old script waited 2
 seconds, and up to 30 for `origin.yaml`. It also imported loose files, which
 the worker ignores.

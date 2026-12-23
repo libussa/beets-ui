@@ -247,6 +247,18 @@ long is reported too, until it continues.
 An import can be matched again once its album is deleted. The UI offers this
 for albums deleted there, for example to choose another release.
 
+## Import a finished download
+
+`POST /import` takes a form with one `folder`, as Beets sees it. It is meant for
+a download client, so it also accepts `BEETS_UI_IMPORT_TOKEN`, which opens
+nothing else. The folder must be inside `downloads`. An album in it that has no
+report and no place in Beets' history is queued at once, and imported like one
+that the worker found itself, as the next section says.
+
+It answers 202 with the attempt, and 409 with `already_known`, `no_album`,
+`no_folder` or `outside_downloads`. Sending it twice is safe. During a pause the
+download waits as `waiting`, also across a restart. A single file is no album.
+
 ## Watch for new downloads
 
 `watch: yes` makes the worker import what is new in `downloads`, so no other

@@ -10,6 +10,7 @@ services:
       DOCKER_MODS: linuxserver/mods:universal-package-install
       INSTALL_PIP_PACKAGES: beets-ui-worker
       BEETS_UI_WORKER_TOKEN: ${BEETS_UI_WORKER_TOKEN:?Set it in .env}
+      BEETS_UI_IMPORT_TOKEN: ${BEETS_UI_IMPORT_TOKEN:-} # For a download client
     configs:
       - source: worker
         target: /custom-services.d/worker
