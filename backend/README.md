@@ -321,7 +321,8 @@ still be working on them. The result is kept in the feed as `scan`.
 - **Incomplete** — Compares the tracks with the totals in their tags. It
   asks no provider, so it knows track numbers but no titles. An album
   without totals is only counted. With `per_disc_numbering` off, a disc that
-  is absent as a whole shows as track numbers.
+  is absent as a whole shows as track numbers. When a repeated number makes
+  the total right, the absent one is listed as not certain.
 - **Duplicates** — Groups albums with the same release, the same artist and
   title, or the same MusicBrainz release group. The last are often editions
   kept on purpose. A name shared by albums of different release groups does

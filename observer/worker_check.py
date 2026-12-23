@@ -853,6 +853,11 @@ def scanning():
     add("Through", [(1, 1, 3), (2, 2, 3), (2, 3, 3)], disctotal=2)
     add("Gap", [(1, n, 7) for n in (1, 2, 6)])
     add("Unnumbered", [(1, 0, 3), (1, 0, 3)])
+    twice = add("Twice", [(1, 1, 3), (1, 2, 3), (1, 3, 3)])
+    for item in twice.items():
+        if item.track == 2:
+            item.track = 1
+            item.store()
     add("Discs", [(1, 1, 1), (2, 1, 2)], disctotal=3)
     add("Untold", [(1, 1, 0)])
     add("Lost", [(1, 1, 2), (1, 2, 2)], lose=[(1, 2)])
@@ -895,6 +900,10 @@ def scanning():
     result = answer["result"]
     assert finding("Gap")[0] == {"count": 4, "notes": ["track 3–5, 7"]}
     assert finding("Unnumbered")[0] == {"count": 1, "notes": ["1 of 3 tracks"]}
+    assert finding("Twice")[0] == {
+        "count": 1,
+        "notes": ["track 2 (not certain, as track 1 is there more than once)"],
+    }
     assert finding("Discs")[0] == {
         "count": 1,
         "notes": ["disc 2 track 2", "all of disc 3"],
@@ -903,10 +912,19 @@ def scanning():
     assert finding("Bare") == (None, [], "gone")
     assert finding("dooG Unrelated") == (None, [], "none")
     assert {a["title"] for a in result["findings"]} == {
-        *("Gap", "Unnumbered", "Discs", "Lost", "Bare", "Linked", "dooG Unrelated")
+        *(
+            "Gap",
+            "Unnumbered",
+            "Twice",
+            "Discs",
+            "Lost",
+            "Bare",
+            "Linked",
+            "dooG Unrelated",
+        )
     }
     assert result["loose"] == ["single.mp3"] and result["unknown"] == 2
-    assert result["beside"] == 3 and result["albums"] == 19
+    assert result["beside"] == 3 and result["albums"] == 20
     assert [
         (g["reason"], [a["title"] for a in g["albums"]]) for g in result["duplicates"]
     ] == [
@@ -1102,6 +1120,16 @@ def refreshing():
     changes = [(change["field"], change["tracks"]) for change in preview["changes"]]
     assert sorted(changes) == [("tracktotal", [0]), ("year", []), ("year", [0])]
     catalog["releases"][ids["Cut"]] = "error"
+    lib = Library(str(config / "test.db"), "/music")
+    _, extra = sorted(lib.get_album(cut).items(), key=lambda item: item.track)
+    kept = dict(extra), extra.filepath.read_bytes()
+    answer = apply(cut, preview)
+    assert (answer["status"], answer["left"]) == ("done", []), answer
+    assert [item.year for item in lib.items(f"album_id:{cut} track+")] == [2002, 0]
+    assert lib.get_album(cut).year == 2002
+    extra = lib.get_item(extra.id)
+    assert (dict(extra), extra.filepath.read_bytes()) == kept
+    assert compare(cut)["status"] == "same"
     restart()
     assert compare(cut)["reason"] == "provider_failure"
     # Writing would also change another name of the same file.
@@ -1120,16 +1148,6 @@ def delete(album, revision=None):
     return post(None, None, operation="delete", **request)
 
 
-    lib = Library(str(config / "test.db"), "/music")
-    _, extra = sorted(lib.get_album(cut).items(), key=lambda item: item.track)
-    kept = dict(extra), extra.filepath.read_bytes()
-    answer = apply(cut, preview)
-    assert (answer["status"], answer["left"]) == ("done", []), answer
-    assert [item.year for item in lib.items(f"album_id:{cut} track+")] == [2002, 0]
-    assert lib.get_album(cut).year == 2002
-    extra = lib.get_item(extra.id)
-    assert (dict(extra), extra.filepath.read_bytes()) == kept
-    assert compare(cut)["status"] == "same"
 def deleted(key):
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:

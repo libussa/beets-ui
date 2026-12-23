@@ -84,11 +84,20 @@ def lacking(items):
     for disc, tracks in sorted(groups.items(), key=lambda group: group[0] or 0):
         total = max(item["tracktotal"] or 0 for item in tracks)
         short = total - len(tracks)
+        numbers = Counter(item["track"] for item in tracks)
+        absent = {*range(1, total + 1)} - {*numbers}
+        prefix = f"disc {disc} " if disc and len(discs) > 1 else ""
         if short <= 0:
+            # A second copy of one track can hide that another is not there.
+            twice = [n for n, times in numbers.items() if n and times > 1]
+            if absent and twice and all(numbers):
+                count += len(absent)
+                notes.append(
+                    f"{prefix}track {spans(absent)} (not certain, as track"
+                    f" {spans(twice)} is there more than once)"
+                )
             continue
         count += short
-        absent = {*range(1, total + 1)} - {item["track"] for item in tracks}
-        prefix = f"disc {disc} " if disc and len(discs) > 1 else ""
         # Without proper numbers, only the count is known.
         known = len(absent) == short
         what = f"track {spans(absent)}" if known else f"{short} of {total} tracks"
