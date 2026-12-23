@@ -5,16 +5,23 @@ Only reads. The result is a finding to look at, and nothing here repairs it.
 
 import json
 import os
-import re
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 from threading import Lock, Thread
 from uuid import UUID
 
-from beets import config, logging
+from beets import logging
 from beetsplug.inbox import AUDIO, FEED, now, publish
-from beetsplug.library import connect, located, plain, shown, size, summary
+from beetsplug.library import (
+    connect,
+    lacking,
+    letters,
+    located,
+    shown,
+    size,
+    summary,
+)
 
 log = logging.getLogger("beets")
 RESULT = "scan"  # Without .json, as it is no import report
@@ -83,50 +90,6 @@ def walk(root):
     return found, len(failed)
 
 
-def spans(numbers):
-    """[1, 2, 3, 5] as 1–3, 5"""
-    runs = []
-    for number in sorted(numbers):
-        if runs and runs[-1][1] == number - 1:
-            runs[-1][1] = number
-        else:
-            runs.append([number, number])
-    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
-
-
-def lacking(items, per_disc):
-    """What the track totals say is not there, or None when there are no totals."""
-    discs = defaultdict(list)
-    for item in items:
-        discs[item["disc"] or 1].append(item)
-    if not any(item["tracktotal"] for item in items):
-        return None
-    if len(discs) > 1:
-        # The setting may have changed since, or the files kept their own numbers.
-        # Discs that use the same number count from one.
-        numbers = Counter(n for d in discs.values() for n in {i["track"] for i in d})
-        per_disc = max(numbers.values()) > 1
-    groups = discs if per_disc else {None: items}
-    count, notes = 0, []
-    for disc, tracks in sorted(groups.items(), key=lambda group: group[0] or 0):
-        total = max(item["tracktotal"] or 0 for item in tracks)
-        short = total - len(tracks)
-        if short <= 0:
-            continue
-        count += short
-        absent = {*range(1, total + 1)} - {item["track"] for item in tracks}
-        prefix = f"disc {disc} " if disc and len(discs) > 1 else ""
-        # Without proper numbers, only the count is known.
-        known = len(absent) == short
-        what = f"track {spans(absent)}" if known else f"{short} of {total} tracks"
-        notes.append(prefix + what)
-    if per_disc:
-        last = max(item["disctotal"] or 0 for item in items)
-        if absent := {*range(1, last + 1)} - {*discs}:
-            notes.append(f"all of disc {spans(absent)}")
-    return {"count": count, "notes": notes} if notes else {}
-
-
 def edition_of(row):
     """The MusicBrainz release group. Discogs leaves a zero there."""
     try:
@@ -137,10 +100,7 @@ def edition_of(row):
 
 def named(row):
     """Artist and title without case, accents, spaces and punctuation."""
-    artist, title = (
-        re.sub(r"[\W_]", "", plain(row[field]).lower())
-        for field in ("albumartist", "album")
-    )
+    artist, title = letters(row["albumartist"]), letters(row["album"])
     return (artist, title) if artist and title else None
 
 
@@ -265,7 +225,6 @@ def scan(lib, age):
     lost = defaultdict(list)
     for item in gone:
         lost[item["album_id"]].append(shown(located(lib, item["path"]).name))
-    per_disc = config["per_disc_numbering"].get(bool)
     remaining = {row["id"] for row in covers}
     albums = [row for row in albums if tracks[row["id"]] and row["id"] in remaining]
 
@@ -276,7 +235,7 @@ def scan(lib, age):
     found, unknown = [], 0
     for row in albums:
         own = tracks[row["id"]]
-        missing = lacking(own, per_disc)
+        missing = lacking(own)
         unknown += missing is None
         art = "none"
         if row["artpath"]:

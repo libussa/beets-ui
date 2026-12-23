@@ -83,6 +83,11 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   the library does not use. Open a duplicate to compare both albums side by
   side, then open the one to delete. A scan changes nothing. The last result stays until you scan again,
   so an album you have since fixed is still listed.
+- **Repairs** appear in the details of an album that lacks something.
+  **Fetch a cover** lets Beets look for one with its fetchart plugin.
+  **Find the download** looks through your downloads for the files that are
+  gone or the tracks it never had. If one helps, compare it and replace the
+  album. The old one is deleted only after the new files are checked.
 - **Where it came from**, in an album's details, shows the download folder,
   when its files were written, when and how it was imported, and its album
   tags before and after. An open import has the same under **Source

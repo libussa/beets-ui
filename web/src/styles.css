@@ -230,6 +230,10 @@ summary:has(> .cover) { display:grid; grid-template-columns:44px minmax(0,1fr) 1
 .origin:hover { text-decoration:underline }
 dd.plain { text-transform:none }
 p.requested[role=status] { display:block; padding:12px 16px }
+.repair { padding:16px var(--pad) 18px; font-size:13px; color:var(--muted) }
+.repair > p + p,.repair .action ~ p { margin-top:10px }
+.repair > p:first-child { color:var(--gold) }
+.repair [role=status] { padding:0; text-align:left; color:var(--muted) }
 .delete { padding:16px var(--pad) 20px }
 .delete .action { margin-top:0 }
 .delete .confirm { margin:0; font-size:13px }

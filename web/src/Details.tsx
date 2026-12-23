@@ -39,6 +39,7 @@ const reasons: Record<string, string> = {
   source_changed: 'Source files changed',
   provider_failure: 'Metadata lookup failed',
   duplicate: 'Already in the library',
+  download_found: 'May have what the library lacks',
   missing_origin: 'Missing origin.yaml',
   historical_skip: 'Previously skipped',
   missed: 'Never imported',

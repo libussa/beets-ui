@@ -34,6 +34,9 @@ export type AlbumDetails = Album & {
   size: number
   revision: string
   incremental: boolean
+  // Absent from an older worker
+  missing?: { count: number; notes: string[] } | null
+  covered?: boolean
   items: {
     file: string
     size: number | null

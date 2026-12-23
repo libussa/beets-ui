@@ -32,7 +32,7 @@ from beets.importer import Action, DuplicateAction, ImportAbortError, ImportSess
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
-from beetsplug import library, missed, removal
+from beetsplug import library, missed, removal, repair
 from beetsplug.inbox import (
     AUDIO,
     FEED,
@@ -101,6 +101,13 @@ def added(lib, job):
         and album.added <= ended
     )
     return album if same else None
+
+
+def recovering(lib, job):
+    """The album in the library whose missing tracks this download may have."""
+    wanted = job.get("recovers")
+    album = wanted and lib.get_album(wanted["album"])
+    return album if album and album.added == wanted["added"] else None
 
 
 def stamped(lib, key):
@@ -192,6 +199,7 @@ class ReviewSession(ImportSession):
             self.agreed = shown(reviewed(job, self.release))
         self.existing = job["request"].get("existing")
         self.reason = None
+        self.broken = None  # The album to compare this download with
         self.imported = None
 
     def choose_match(self, task):
@@ -291,15 +299,20 @@ def run(lib, key):
     fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
     if key.startswith(removal.PREFIX):
         return removal.run(lib, key, {f for job in attempts() for f in covers(job)})
+    if key.startswith(repair.COVER):
+        return repair.cover(lib, key)
     bring(lib, key)
 
 
 def bring(lib, key):
     """Import or match one attempt."""
     job = read(key)
+    broken = recovering(lib, job)
     # An album from an earlier attempt may no longer look like this one.
     for earlier in attempts():
         if covers(earlier) & covers(job) and (album := added(lib, earlier)):
+            if broken and album.id == broken.id:
+                continue  # The user compares it with its own download.
             done = earlier["history"][-1]["status"] == "imported"
             if done:  # The same download, so there is nothing to choose between.
                 emit(job, "duplicate", "duplicate", duplicates=[album.id], content=None)
@@ -360,6 +373,8 @@ def bring(lib, key):
     # This plugin deletes the download itself, whatever the import settings say.
     config["convert"]["delete_originals"] = False
     session = ReviewSession(lib, job)
+    if session.operation == "retry":
+        session.broken = broken
     try:
         session.run()
     except (RequestException, ConnectionError):
@@ -431,7 +446,7 @@ def lookup_failed(job):
 def unattended(job, jobs):
     """Whether only failed lookups kept the watcher from deciding on this album.
     Once the user has had a review of it, or asked for a release, they decide."""
-    return all(
+    return not job.get("recovers") and all(
         lookup_failed(other)
         and not other.get("request", {}).get("release")
         # A report of the watcher, rather than of an import someone attended
@@ -454,6 +469,7 @@ class Worker:
         self.backoff = 0  # No automatic retry before this time
         self.allow()
         self.stopping = False
+        repair.forget()
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
         self.scan = Scan(lib, age)
@@ -540,6 +556,81 @@ class Worker:
             if new:
                 self.queue.put(key)
             return key
+
+    def cover(self, album):
+        """Queue fetching the cover of one album, unless that is already so."""
+        with self.deciding:
+            key = f"{repair.COVER}{album}"
+            if (last := repair.told(key)) and last["status"] in ("queued", "running"):
+                return
+            repair.coverable(self.lib, album)
+            token = uuid4().hex
+            repair.tell(key, "queued", id=token)
+            self.queue.put(f"{key}-{token}")
+
+    def find(self, album):
+        """Look for the download of an album beside the imports. It only reads."""
+        with self.deciding:
+            key = f"{repair.FIND}{album}"
+            if (last := repair.told(key)) and last["status"] == "running":
+                return
+            if not self.lib.get_album(album):
+                raise Refused("unknown_album")
+            repair.tell(key, "running")
+        threading.Thread(target=self.seek, args=(key, album), daemon=True).start()
+
+    def seek(self, key, album):
+        try:
+            album = self.lib.get_album(album)
+            known = {
+                folder
+                for job in attempts()
+                if (found := added(self.lib, job)) and found.id == album.id
+                for folder in covers(job)
+            }
+            found = repair.find(self.lib, album, self.downloads, known)
+            if not found:
+                return repair.tell(key, "not_found")
+            folders, helps = found
+            if not helps:
+                return repair.tell(key, "no_better", folder=library.shown(folders[0]))
+            repair.tell(key, "done", attempt=self.recover(album, folders))
+        except Refused as error:
+            repair.tell(key, "failed", reason=str(error))
+        except Exception as error:  # noqa: BLE001 - never leave it running
+            log.warning(f"Could not look for a download ({type(error).__name__})")
+            repair.tell(key, "failed")
+
+    def recover(self, album, found):
+        """Match a download again, to compare it with the album it came from."""
+        with self.deciding:
+            whole = [str(folder) for folder in discs(found[0])]
+            covered = sorted({*whole, *map(str, found)})
+            jobs = latest(attempts())
+            for job in filter(None, map(jobs.get, covered)):
+                if job["history"][-1]["status"] not in SETTLED:
+                    raise Refused("not_settled")
+            try:
+                release = str(UUID(album.mb_albumid or ""))
+            except ValueError:
+                release = None  # From another provider, or none
+            attempt = {
+                "id": uuid4().hex,
+                "source": whole[0],
+                "folders": whole,
+                "covers": covered,
+                "artist": album.albumartist,
+                "title": album.album,
+                "request": {"job": None, "operation": "retry", "release": release},
+                "recovers": {"album": album.id, "added": album.added},
+                "duplicates": [album.id],
+                "retries": 0,
+                "auto_import": False,
+                "history": [],
+            }
+            emit(attempt, "queued")
+            self.queue.put(attempt["id"])
+            return attempt["id"]
 
     def replace(self, key):
         """Queue the deletion of the album a verified import replaces. After a
@@ -772,6 +863,9 @@ class Worker:
 
     def settle(self, key):
         """One attempt must never stop the worker from serving the others."""
+        if key.startswith(repair.COVER):
+            repair.settle(key)
+            return
         deletion = key.startswith(removal.PREFIX)
         try:
             (removal.settle if deletion else settle)(self.lib, key)
@@ -801,6 +895,8 @@ class Worker:
                     check=False,
                 )
                 self.settle(key)
+                if key.startswith(repair.COVER):
+                    continue
                 # Still under the lock, so the new album is the one just checked.
                 self.replace(key)
             job = read(key)
@@ -824,6 +920,8 @@ def handler(worker, token):
             try:
                 if url.path.startswith("/files/"):
                     answer = files(url.path.removeprefix("/files/"))
+                elif url.path.startswith("/repairs/"):
+                    answer = repair.read(int(url.path.removeprefix("/repairs/")))
                 elif url.path == "/scan":
                     answer = worker.scan.read()
                 else:
@@ -848,13 +946,26 @@ def handler(worker, token):
                 size = int(self.headers.get("Content-Length", 0))
                 operation = self.path.removeprefix("/")
                 if (
-                    operation not in (*DECISIONS, "hold", "delete", "pause", "scan")
+                    operation
+                    not in (
+                        *DECISIONS,
+                        "hold",
+                        "delete",
+                        "pause",
+                        "scan",
+                        "cover",
+                        "find",
+                    )
                     or not 0 < size < 1024
                 ):
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
                 if operation == "scan":
                     return self.answer(worker.scan.start)
+                if operation in ("cover", "find"):
+                    if type(body["album"]) is not int:
+                        raise TypeError
+                    return self.answer(getattr(worker, operation), body["album"])
                 if operation == "delete":
                     album, revision = body["album"], body["revision"]
                     if type(album) is not int or not isinstance(revision, str):

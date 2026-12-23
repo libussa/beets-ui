@@ -38,6 +38,7 @@ async def lifespan(app):
     if os.getenv("BEETS_UI_DEMO") == "1":
         *app.state.demo, app.state.decisions = demo.demo()
         app.state.removals = []
+        app.state.repairs = {}
         app.state.scan = {"running": False, "error": None, "result": None}
         app.state.data = state(*app.state.demo, demo=True)
         app.state.decide = partial(remember, app.state.decisions)
@@ -323,6 +324,30 @@ async def delete(album: PositiveInt, body: Delete):
     return {"attempt": (await call_worker("delete", request))["attempt"]}
 
 
+@app.get("/api/library/{album}/repairs")
+async def read_repairs(album: PositiveInt):
+    """What became of the repairs asked for since the worker started."""
+    if app.state.data["demo"]:
+        return app.state.repairs.get(album, {"cover": None, "find": None})
+    return (await read_library(f"repairs/{album}")).json()
+
+
+@app.post(
+    "/api/library/{album}/repairs/{kind}",
+    status_code=202,
+    dependencies=[Depends(same_site)],
+)
+async def repair(album: PositiveInt, kind: Literal["cover", "find"]):
+    """Fetch a cover, or look for the download that has what is missing."""
+    if app.state.data["demo"]:
+        demo_repair(album, kind)
+    elif not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    else:
+        await call_worker(kind, {"album": album})
+    return {}
+
+
 @app.get("/api/library/{album}/art")
 async def album_art(album: PositiveInt):
     response = await read_library(f"albums/{album}/art")
@@ -344,6 +369,18 @@ def demo_refresh(paused=None):
         paused=app.state.data["paused"] if paused is None else paused,
     )
     app.state.revision += 1
+
+
+def demo_repair(album, kind):
+    told = app.state.repairs.setdefault(album, {"cover": None, "find": None})
+    told[kind] = {"status": "running", "at": datetime.now(UTC)}
+
+    def finish():
+        jobs = app.state.demo[0]
+        told[kind] = demo.repaired(jobs, album, kind)
+        demo_refresh()
+
+    asyncio.get_running_loop().call_later(1, finish)
 
 
 def demo_delete(album):

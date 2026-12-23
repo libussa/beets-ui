@@ -5,6 +5,7 @@ import { Delete, Removed } from './Delete'
 import { Check } from './Check'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
+import { Repair } from './Repair'
 import { Provenance } from './Provenance'
 
 const PAGE = 60
@@ -240,6 +241,7 @@ function Opened({
 }) {
   const [album, setAlbum] = useState<AlbumDetails>()
   const [failed, setFailed] = useState(0)
+  const [version, setVersion] = useState(0)
   const snapshot = data.albums.find((item) => item.id === id)
   const close = () => (location.hash = back)
   useEffect(() => {
@@ -251,7 +253,7 @@ function Opened({
         if (!request.signal.aborted) setFailed(error instanceof Failed ? error.status : 503)
       })
     return () => request.abort()
-  }, [id, data.actions])
+  }, [id, data.actions, version])
   const shown = album || (failed !== 404 && snapshot)
   const job = shown && origin(data.jobs, shown)
   return (
@@ -259,7 +261,7 @@ function Opened({
       <button className="close icon" aria-label="Close details" onClick={close}>
         <X size={20} />
       </button>
-      {shown && <Heading item={shown} />}
+      {shown && <Heading key={version} item={shown} />}
       {!shown && !failed && data.actions && <p role="status">Loading the album…</p>}
       {!shown && (failed || !data.actions) && (
         <div className="blank">
@@ -289,6 +291,7 @@ function Opened({
           )}
         </div>
       )}
+      {album && data.actions && <Repair album={album} repaired={() => setVersion(version + 1)} />}
       {album && <Tracks album={album} />}
       {job && (
         <details className="more">

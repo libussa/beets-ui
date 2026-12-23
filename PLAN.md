@@ -252,7 +252,7 @@ order:
    missing covers and files that the library does not use.
 2. **Duplicate groups** — **Done on the bench.** Find albums that are in the library more than
    once. Reuse the comparison from v0.4.
-3. **Repairs** — Fetch a cover, or bring back missing tracks and files, for
+3. **Repairs** — **Done on the bench.** Fetch a cover, or bring back missing tracks and files, for
    the albums the user chooses.
 4. **Metadata refresh and retagging** — Preview every change first. This
    rewrites files that are already in the library, so it comes last.

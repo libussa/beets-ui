@@ -136,6 +136,19 @@ test('scan the library, then open an album from the findings', async ({ page }) 
   await expect(row).toBeVisible()
 })
 
+test('look for a cover and for the download of a missing file', async ({ page }) => {
+  await page.goto('/#library/692')
+  const album = page.getByRole('dialog')
+  await expect(album).toContainText('1 of 12 files are gone from the disk, and it has no cover file.')
+  await album.getByRole('button', { name: 'Fetch a cover' }).click()
+  await expect(album).toContainText('No source has a cover for this album')
+  await album.getByRole('button', { name: 'Find the download' }).click()
+  await album.getByRole('link', { name: /Compare it/ }).click()
+  const details = page.getByRole('complementary')
+  await expect(details).toContainText('May have what the library lacks')
+  await expect(details.getByRole('button', { name: 'Replace album #692' })).toBeVisible()
+})
+
 test('covers start small, and the chosen size is remembered', async ({ page }) => {
   await page.goto('/#library')
   const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width

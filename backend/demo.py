@@ -446,11 +446,31 @@ def files(jobs, key):
     return {"items": items, "size": size, "unread": []}
 
 
+def repaired(jobs, album, kind):
+    at = datetime.now(UTC)
+    if kind == "cover":
+        return {"status": "not_found", "at": at}
+    source = next(job for job in jobs if job.album_id == album)
+    fields = {
+        "id": f"found-{len(jobs)}",
+        "duplicates": [album],
+        "album_id": None,
+        "content": "demo",
+        "decision": None,
+        "history": [Step(at=at, status="duplicate", reason="download_found")],
+    }
+    jobs.append(source.model_copy(update=fields))
+    return {"status": "done", "at": at, "attempt": fields["id"]}
+
+
 def details(albums, key):
     album = next((a for a in albums if a.id == key), None)
     if not album:
         return None
     items = audio(album, 912_000, 44_100, 16)
+    first = key == albums[0].id
+    if first:  # As the library check says
+        items[3]["size"] = None
     return {
         **album.model_dump(),
         "label": "Sample Editions",
@@ -460,8 +480,10 @@ def details(albums, key):
         "edition": None,
         "discogs_id": None,
         "folders": [f"/music/{album.artist}/{album.year} {album.title}"],
-        "size": sum(item["size"] for item in items),
+        "size": sum(item["size"] or 0 for item in items),
         "items": items,
+        "missing": None,
+        "covered": not first,
         "revision": f"{key:064x}",
         "incremental": True,
     }

@@ -453,7 +453,13 @@ class InboxPlugin(plugins.BeetsPlugin):
                 return
             if quiet and reason == "skipped":
                 reason = "weak" if task.candidates else "empty_results"
-            emit(job, "needs_review", reason)
+            broken = getattr(session, "broken", None)
+            if broken and job["content"]:
+                # A duplicate from here on, with the same choice to replace it.
+                found = {"duplicates": [broken.id], "release_id": session.release}
+                emit(job, "duplicate", "download_found", **found)
+            else:
+                emit(job, "needs_review", reason)
         else:
             emit(job, "importing")
 

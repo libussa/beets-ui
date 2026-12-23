@@ -6,7 +6,9 @@ A read-only connection means that no request here can change the database.
 import hashlib
 import json
 import os
+import re
 import sqlite3
+from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +48,56 @@ def connect(lib):
 def plain(text):
     # Most text needs no conversion, which is the slow part of a search.
     return text if text and text.isascii() else unidecode(text or "")
+
+
+def letters(text):
+    """Text to compare, without case, accents, spaces and punctuation."""
+    return re.sub(r"[\W_]", "", plain(text).lower())
+
+
+def spans(numbers):
+    """[1, 2, 3, 5] as 1–3, 5"""
+    runs = []
+    for number in sorted(numbers):
+        if runs and runs[-1][1] == number - 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
+
+
+def lacking(items):
+    """What the track totals say is not there, or None when there are no totals."""
+    per_disc = config["per_disc_numbering"].get(bool)
+    discs = defaultdict(list)
+    for item in items:
+        discs[item["disc"] or 1].append(item)
+    if not any(item["tracktotal"] for item in items):
+        return None
+    if len(discs) > 1:
+        # The setting may have changed since, or the files kept their own numbers.
+        # Discs that use the same number count from one.
+        numbers = Counter(n for d in discs.values() for n in {i["track"] for i in d})
+        per_disc = max(numbers.values()) > 1
+    groups = discs if per_disc else {None: items}
+    count, notes = 0, []
+    for disc, tracks in sorted(groups.items(), key=lambda group: group[0] or 0):
+        total = max(item["tracktotal"] or 0 for item in tracks)
+        short = total - len(tracks)
+        if short <= 0:
+            continue
+        count += short
+        absent = {*range(1, total + 1)} - {item["track"] for item in tracks}
+        prefix = f"disc {disc} " if disc and len(discs) > 1 else ""
+        # Without proper numbers, only the count is known.
+        known = len(absent) == short
+        what = f"track {spans(absent)}" if known else f"{short} of {total} tracks"
+        notes.append(prefix + what)
+    if per_disc:
+        last = max(item["disctotal"] or 0 for item in items)
+        if absent := {*range(1, last + 1)} - {*discs}:
+            notes.append(f"all of disc {spans(absent)}")
+    return {"count": count, "notes": notes} if notes else {}
 
 
 def browse(lib, q="", format="", sort="added", offset=0, limit=60):
@@ -176,6 +228,8 @@ def details(lib, key):
         "folders": sorted({shown(file.parent) for file in files}),
         "size": sum(track["size"] or 0 for track in tracks),
         "items": tracks,
+        "missing": lacking(items) or None,
+        "covered": bool(album["artpath"]) and located(lib, album["artpath"]).is_file(),
         # What a request to delete the album must repeat.
         "revision": revision(album, items, files),
         # Beets then skips folders it imported before, even without this album.

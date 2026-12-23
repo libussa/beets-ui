@@ -50,6 +50,7 @@ parts = {
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
     "scan": ["Good"],
+    "repair": ["Lost", "Short"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
     "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
     "pause": ["Good", "Later"],
@@ -238,6 +239,12 @@ if part == "replace":
 if part == "missed":
     with (config / "config.yaml").open("a") as settings:
         settings.write("  downloads: [/downloads, /nowhere]\n  missed_minutes: 0.05\n")
+if part == "repair":
+    settings = (config / "config.yaml").read_text()
+    (config / "config.yaml").write_text(
+        settings.replace("crash inbox", "crash fetchart inbox")
+        + "  downloads: [/downloads]\nfetchart: {auto: no, sources: filesystem}\n"
+    )
 if part == "scan":
     with (config / "config.yaml").open("a") as settings:
         settings.write("  missed_minutes: 0.02\n")
@@ -898,6 +905,85 @@ def scanning():
     assert answer == {"running": False, "error": "music_unavailable", "result": result}
     for folder in folders:
         (Path("/music") / ("." + folder.name)).rename(folder)
+
+
+def repairing():
+    lib = Library(str(config / "test.db"), "/music")
+
+    def ask(what, album):
+        status, answer = post(None, None, operation=what, album=album)
+        if status != 202:
+            return answer
+        for _ in range(100):
+            found = get(f"repairs/{album}")[1][what]
+            if found["status"] not in ("queued", "running"):
+                return found
+            time.sleep(0.1)
+        raise AssertionError("No answer")
+
+    def add(title, *names, length=1):
+        folder = Path("/music") / title
+        folder.mkdir()
+        items = []
+        for n, name in enumerate(names, 1):
+            (folder / f"{n}.mp3").touch()
+            item = Item(albumartist="A", album=title, title=name, track=n)
+            item.length = length
+            item.path = os.fsencode(folder / f"{n}.mp3")
+            items.append(item)
+        return lib.add_album(items)
+
+    def replace(name, attempt, album):
+        status, reason, job = outcome(attempt)
+        assert (status, reason) == ("duplicate", "download_found"), (status, reason)
+        assert job["duplicates"] == [album] and job["content"]
+        revision = get(f"albums/{album}")[1]["revision"]
+        existing = {"album": album, "revision": revision}
+        status, attempt = post(job["id"], ids[name], existing=existing)
+        assert status == 202, attempt
+        status, _, job = outcome(attempt)
+        assert status == "imported"
+        for _ in range(50):
+            if lib.get_album(album) is None:
+                return job["album_id"]
+            time.sleep(0.1)
+        raise AssertionError("The old album is still there")
+
+    lost = accept("Lost")[2]["album_id"]
+    folder = Path(get(f"albums/{lost}")[1]["folders"][0])
+    assert not get(f"albums/{lost}")[1]["covered"]
+    assert ask("cover", lost)["status"] == "not_found"
+    (folder / "front.jpg").write_bytes(b"\xff\xd8\xffart")
+    assert ask("cover", lost)["status"] == "done"
+    assert get(f"albums/{lost}")[1]["covered"]
+    assert ask("cover", lost) == "has_cover" and ask("cover", 99) == "unknown_album"
+    # Two albums in one folder would overwrite each other's cover.
+    crowd = add("Crowd", "One")
+    item = Item(album="Guest", albumartist="A", path=b"/music/Crowd/guest.mp3")
+    lib.add_album([item])
+    assert ask("cover", crowd.id) == "shared_folder"
+
+    # The download it came from has nothing to add, until a file is gone.
+    assert ask("find", lost)["status"] == "no_better"
+    assert len(jobs("Lost")) == 2
+    next(folder.glob("*.flac")).unlink()
+    found = ask("find", lost)
+    assert found["status"] == "done", found
+    new = replace("Lost", found["attempt"], lost)
+    items = get(f"albums/{new}")[1]["items"]
+    assert len(items) == 2 and all(track["size"] for track in items)
+
+    # An album from before the worker, known only by its name and tracks.
+    short = add("Short", "Sun").id
+    found = ask("find", short)
+    assert found["status"] == "done", found
+    assert get(f"albums/{replace('Short', found['attempt'], short)}")[1]["tracks"] == 2
+    assert (
+        ask("find", add("Never had", "Else", "Where", length=50).id)["status"]
+        == "not_found"
+    )
+    for bad in ("1", None, True):
+        assert post(None, None, operation="find", album=bad)[0] == 400
 
 
 def delete(album, revision=None):
@@ -1614,6 +1700,7 @@ worker = start()
     "layouts": layouts,
     "library": browsing,
     "scan": scanning,
+    "repair": repairing,
     "delete": deletion,
     "replace": replacing,
     "missed": missing,

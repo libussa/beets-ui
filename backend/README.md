@@ -331,6 +331,24 @@ still be working on them. The result is kept in the feed as `scan`.
 - **Missing disk** — If no file of the library is found, it reports an error
   and keeps the previous result.
 
+## Repair an album
+
+`POST /cover` and `POST /find` take `{"album": ID}`, and `GET /repairs/ID`
+returns what became of them. [repair.py](../observer/repair.py) keeps that in
+the feed until the worker restarts.
+
+- **Cover** — Runs the `fetchart` plugin for one album, under the lock and
+  with your configured sources. It never replaces a cover. It refuses when
+  another album uses the folder, as both would use one file name.
+- **Download** — Searches `worker.downloads`, and the folders of earlier
+  imports there, without the lock. A download fits when it has at least 60%
+  of the album's tracks, by title or position and by length. It helps when it
+  has a file that is gone, or more tracks than the library.
+- **Review** — A download that helps is matched again and reported as a
+  duplicate of the album. Nothing is imported or deleted until you
+  [replace the album](#keep-or-replace-a-duplicate). The folder of the new
+  copy can get a suffix, as with any replacement.
+
 ## Delete an album
 
 `POST /delete` takes `{"album": ID, "revision": HASH}`. The hash comes from
@@ -389,6 +407,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
   and `GET /api/library/{id}/art` its cover.
 - `GET /api/scan` returns the last library check. `POST /api/scan` starts one
   and needs the same header as the import requests.
+- `GET /api/library/{id}/repairs` returns the repairs asked for, and
+  `POST /api/library/{id}/repairs/cover` or `/find` asks for one, with the
+  same header.
 - `POST /api/library/{id}/delete` takes the `{"revision": HASH}` shown with
   the album and needs the same header as the import requests. The outcome
   appears under `removals` in the state.
