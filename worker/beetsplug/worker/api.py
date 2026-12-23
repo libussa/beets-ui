@@ -1,0 +1,148 @@
+"""The private HTTP API that the UI calls, for one token."""
+
+import hmac
+import json
+import sqlite3
+from datetime import datetime
+from functools import partial
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qsl, urlsplit
+from uuid import UUID
+
+from beets import logging
+from beetsplug.worker import library, refresh, repair
+from beetsplug.worker.jobs import Refused, files
+from beetsplug.worker.session import DECISIONS
+
+log = logging.getLogger("beets")
+
+
+def exact(value, kind):
+    if type(value) is not kind:  # A bool is no album ID.
+        raise TypeError
+    return value
+
+
+def existing(value):
+    """What happens to the album that a duplicate is already in the library as."""
+    if value in (None, "keep"):
+        return value
+    album, revision = exact(value["album"], int), exact(value["revision"], str)
+    return {"album": album, "revision": revision}
+
+
+def held(value):
+    if value is None:
+        return None
+    until = value["until"]  # None holds them for good.
+    if until and not datetime.fromisoformat(until).tzinfo:
+        raise ValueError
+    return {"until": until}
+
+
+def arguments(operation, body):
+    """What the worker needs for one operation. Raises on anything unexpected."""
+    match operation:
+        case "scan":
+            return ()
+        case "pause":
+            return (exact(body["paused"], bool),)
+        case "cover" | "find" | "refresh":
+            return (exact(body["album"], int),)
+        case "retag":
+            return exact(body["album"], int), exact(body["preview"], str)
+        case "delete":
+            return exact(body["album"], int), exact(body["revision"], str)
+        case "hold":
+            return exact(body["job"], str), held(body["hold"])
+        case "accept":
+            release = str(UUID(body["release"]))
+            return exact(body["job"], str), release, existing(body.get("existing"))
+        case "as-is" if not body.get("release"):
+            return exact(body["job"], str), None, existing(body.get("existing"))
+        case "retry" if not body.get("existing"):
+            release = body.get("release")
+            return exact(body["job"], str), release and str(UUID(release))
+    raise ValueError
+
+
+def handler(worker, token):
+    actions = {
+        **{name: partial(worker.request, name) for name in DECISIONS},
+        "scan": worker.scan.start,
+        "pause": worker.pause,
+        "hold": worker.hold,
+        "delete": worker.delete,
+        "cover": worker.cover,
+        "find": worker.find,
+        "refresh": worker.refresh,
+        "retag": worker.retag,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def allowed(self):
+            given = self.headers.get("Authorization", "")
+            return hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
+
+        def do_GET(self):
+            if not self.allowed():
+                return self.reply(401, error="unauthorized")
+            url = urlsplit(self.path)
+            try:
+                if url.path.startswith("/files/"):
+                    answer = files(url.path.removeprefix("/files/"))
+                elif url.path.startswith("/repairs/"):
+                    answer = repair.read(int(url.path.removeprefix("/repairs/")))
+                elif url.path.startswith("/refresh/"):
+                    answer = refresh.read(int(url.path.removeprefix("/refresh/")))
+                elif url.path == "/pause":
+                    answer = {"held": bool(worker.held)}
+                elif url.path == "/scan":
+                    answer = worker.scan.read()
+                else:
+                    params = dict(parse_qsl(url.query))
+                    answer = library.get(worker.lib, url.path, params)
+            except (ValueError, TypeError, OverflowError):
+                return self.reply(400, error="invalid_request")
+            except (sqlite3.Error, OSError) as error:
+                log.warning(f"Could not read the library ({type(error).__name__})")
+                return self.reply(503, error="library_unavailable")
+            if not answer:
+                return self.reply(404, error="not_found")
+            if isinstance(answer, dict):
+                return self.reply(200, **answer)
+            data, kind = answer
+            self.send(200, "image/" + kind.replace("jpg", "jpeg"), data)
+
+        def do_POST(self):
+            if not self.allowed():
+                return self.reply(401, error="unauthorized")
+            operation = self.path.removeprefix("/")
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if operation not in actions or not 0 < size < 1024:
+                    raise ValueError
+                given = arguments(operation, json.loads(self.rfile.read(size)))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self.reply(400, error="invalid_request")
+            try:
+                self.reply(202, attempt=actions[operation](*given))
+            except Refused as error:
+                self.reply(409, error=str(error))
+
+        def reply(self, status, **body):
+            self.send(status, "application/json", json.dumps(body).encode())
+
+        def send(self, status, kind, data):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    return Handler

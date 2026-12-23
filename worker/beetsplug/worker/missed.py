@@ -26,39 +26,50 @@ def imported():
     return {os.fsdecode(path) for paths in history for path in paths}
 
 
-def find(downloads, known, age):
-    """Folders with audio that are not known and have been still for a while."""
+def albums(downloads):
+    """Every folder with audio, and its audio files. Links could point anywhere,
+    and loose files in the root are no album."""
     for root in downloads:
         for found, files in albums_in_dir(os.fsencode(root)):
             folders = [Path(os.fsdecode(path)) for path in found]
             audio = [Path(os.fsdecode(path)) for path in files]
             audio = [path for path in audio if path.suffix.lower() in AUDIO]
-            # Loose files in the root are no album.
-            if not audio or folders[0] == Path(root) or known & {*map(str, folders)}:
-                continue
-            if any(path.is_symlink() for path in folders + audio):
-                continue
-            try:
-                if time.time() - changed(folders + audio) >= age:
-                    yield folders, audio
-            except OSError:
-                continue  # Still being moved
+            linked = any(path.is_symlink() for path in folders + audio)
+            if audio and folders[0] != Path(root) and not linked:
+                yield folders, audio
 
 
-def describe(albums, folders, audio):
-    """A report that asks for a match, or None if Beets cannot read the files."""
+def find(downloads, known, age):
+    """Albums that are not known and have been still for a while."""
+    for folders, audio in albums(downloads):
+        if known & {*map(str, folders)}:
+            continue
+        try:
+            if time.time() - changed(folders + audio) >= age:
+                yield folders, audio
+        except OSError:
+            continue  # Still being moved
+
+
+def read_all(paths):
     items = []
-    for path in audio:
+    for path in paths:
         try:
             items.append(Item.from_path(os.fsencode(path)))
         except ReadError:
             continue
+    return items
+
+
+def describe(library, folders, audio):
+    """A report that asks for a match, or None if Beets cannot read the files."""
+    items = read_all(audio)
     if not items:
         return None
     job = {"id": uuid4().hex, "source": str(folders[0]), "history": []}
     job.update(source_data(roots(folders), items))
     job["covers"] = [str(folder) for folder in folders]
-    job["duplicates"] = lookalikes(albums, job, items[0])
+    job["duplicates"] = lookalikes(library, job, items[0])
     return job
 
 

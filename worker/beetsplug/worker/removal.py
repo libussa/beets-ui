@@ -4,7 +4,6 @@ Only Beets removes anything. Every file must be inside the music directory and
 belong to this album alone, so a download it was imported from stays.
 """
 
-import json
 import os
 from functools import cache
 from pathlib import Path
@@ -13,19 +12,12 @@ from uuid import uuid4
 from beets import config
 from beets.dbcore.query import PathQuery
 from beetsplug.inbox import FEED, emit
-from beetsplug.library import connect, details, located, shown
+from beetsplug.worker.jobs import Refused, read
+from beetsplug.worker.library import connect, details, located, shown
 
 PREFIX = "delete-"
 SETTLED = ("deleted", "failed")
 LISTED = 50  # Leftover files named in a report
-
-
-class Refused(Exception):
-    pass
-
-
-def read(key):
-    return json.loads((FEED / f"{key}.json").read_bytes())
 
 
 def reports():

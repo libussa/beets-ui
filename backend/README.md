@@ -15,14 +15,14 @@ the album snapshot and historical skips. All output stays in the ignored
 bench. No live watcher, plugin or service is changed.
 
 ```bash
-observer/check.sh
+worker/checks/check.sh
 ```
 
-Substitute the directory printed for `check.py` below. Use a fresh DB when changing feeds.
+Substitute the directory printed for `inbox` below. Use a fresh DB when changing feeds.
 With a built frontend the same process serves the UI at the root.
 
 ```bash
-BEETS_UI_FEED=.bench/observer.XXXXXX/config/inbox BEETS_UI_DB=.bench/observer.XXXXXX/ui.sqlite uv run --locked uvicorn backend.app:app
+BEETS_UI_FEED=.bench/checks.XXXXXX/config/inbox BEETS_UI_DB=.bench/checks.XXXXXX/ui.sqlite uv run --locked uvicorn backend.app:app
 ```
 
 For the API tests, use a private temporary directory.
@@ -33,8 +33,8 @@ mkdir -p .bench/pytest && TMPDIR="$PWD/.bench/pytest" uv run --locked python -m 
 
 ## Beets side
 
-[The check](../observer/check.py) demonstrates loading the inbox plugin
-from a read-only mount of the observer directory. The plugin runs inside
+[The check](../worker/checks/inbox_check.py) demonstrates loading the inbox plugin
+from a read-only mount. The plugin runs inside
 Beets. It writes one JSON file per album attempt in `BEETS_UI_FEED`
 (default `/config/inbox` there), atomically replacing that file with its
 full updated history. Keep this directory available during UI downtime.
@@ -70,13 +70,13 @@ the wait. Use a fresh ID for every invocation and pass it in the environment
 of subsequent reports and the normal Beets process.
 
 ```bash
-BEETS_UI_ATTEMPT=$(/lsiopy/bin/python /observer/inbox.py waiting /downloads/Weak) && export BEETS_UI_ATTEMPT
+BEETS_UI_ATTEMPT=$(/lsiopy/bin/python -m beetsplug.inbox waiting /downloads/Weak) && export BEETS_UI_ATTEMPT
 ```
 
 Report the queue transition after the wait.
 
 ```bash
-/lsiopy/bin/python /observer/inbox.py queued
+/lsiopy/bin/python -m beetsplug.inbox queued
 ```
 
 After the process exits, use `finished` for zero exit status or `failed` for
@@ -85,7 +85,7 @@ a terminated process may remain at the last observed stage. A skip is never
 an ignore decision. Only the UI records those.
 
 ```bash
-/lsiopy/bin/python /observer/inbox.py finished
+/lsiopy/bin/python -m beetsplug.inbox finished
 ```
 
 Run the following separately in the isolated Beets environment to publish
@@ -106,8 +106,8 @@ and PNG covers up to 8 MiB. Embedded art is not extracted.
 
 ## Import a reviewed album
 
-[worker.py](../observer/worker.py) is a second plugin in the observer
-directory. `beet worker` serves private HTTP operations. They accept a
+[The worker](../worker/beetsplug/worker/service.py) is a second plugin beside
+it. `beet worker` serves private HTTP operations. They accept a
 listed MusicBrainz release for a reported attempt, import its files as they
 are, or match its source again. It needs the `inbox` plugin, and this configuration.
 
@@ -244,7 +244,7 @@ the same release, or the same artist and title. Match them to continue.
 Without incremental history or a snapshot of old skips, the first run also
 reports everything imported or skipped before the observer.
 
-[missed.py](../observer/missed.py) groups discs like Beets, and leaves out
+[missed.py](../worker/beetsplug/worker/missed.py) groups discs like Beets, and leaves out
 links and loose files in the download folder itself.
 
 The same check settles imports outside the worker that ended without a
@@ -291,7 +291,7 @@ that `%aunique{}` gave it until you run `beet move`.
 ## Browse the library
 
 The worker also answers `GET /albums`, `/albums/ID` and `/albums/ID/art`,
-with the same token. [library.py](../observer/library.py) opens the database
+with the same token. [library.py](../worker/beetsplug/worker/library.py) opens the database
 read-only for each request, so browsing cannot change it and needs no lock.
 Every word of a search must match the artist, title, year or a single track,
 ignoring accents. It is plain text, not a Beets query. A search over 60,000
@@ -302,7 +302,7 @@ An album whose import is still running can already be listed.
 ## Check the library
 
 `POST /scan` starts one scan beside the imports, and `GET /scan` returns
-whether it runs and the last result. [scan.py](../observer/scan.py) reads the
+whether it runs and the last result. [scan.py](../worker/beetsplug/worker/scan.py) reads the
 database through the same read-only connection and lists the music directory.
 It takes no lock. It looks again before calling a file missing, and passes
 over unused files that changed within `missed_minutes`, as an import may
@@ -328,7 +328,7 @@ still be working on them. The result is kept in the feed as `scan`.
 ## Repair an album
 
 `POST /cover` and `POST /find` take `{"album": ID}`, and `GET /repairs/ID`
-returns what became of them. [repair.py](../observer/repair.py) keeps that in
+returns what became of them. [repair.py](../worker/beetsplug/worker/repair.py) keeps that in
 the feed until the worker restarts.
 
 - **Cover** — Runs the `fetchart` plugin for one album, under the lock and
@@ -348,7 +348,7 @@ the feed until the worker restarts.
 `POST /refresh` takes `{"album": ID}` and looks up the release beside the
 imports. `GET /refresh/ID` returns the preview, and `POST /retag` with
 `{"album": ID, "preview": PREVIEW_ID}` writes it under the lock.
-[refresh.py](../observer/refresh.py) keeps the preview in the feed until the
+[refresh.py](../worker/beetsplug/worker/refresh.py) keeps the preview in the feed until the
 worker restarts.
 
 - **Compared** — The new release with the library, and all tags that Beets
@@ -371,7 +371,7 @@ worker restarts.
 
 `POST /delete` takes `{"album": ID, "revision": HASH}`. The hash comes from
 the album's details and covers its tracks, paths, sizes and modification
-times. [removal.py](../observer/removal.py) checks it again under the lock,
+times. [removal.py](../worker/beetsplug/worker/removal.py) checks it again under the lock,
 so an album that changed since you saw it is not deleted.
 
 Beets then removes it, like `beet remove -a -d id:ID`. That deletes any file

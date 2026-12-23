@@ -1,41 +1,18 @@
 """Repairs the user asks for on one album: fetch its cover, or find the download
-that still has its missing tracks. Finding only reads, and leads to a review.
+that still has its missing tracks. Finding only reads, and leads to a review."""
 
-What became of a request is kept in the feed until the worker restarts.
-"""
-
-import json
 import os
 from pathlib import Path
 
 from beets import plugins
-from beets.importer.tasks import albums_in_dir
-from beets.library import Item, ReadError
-from beetsplug.inbox import AUDIO, FEED, now, publish
-from beetsplug.library import letters, located
-from beetsplug.removal import Refused, others
+from beetsplug.worker.jobs import Refused
+from beetsplug.worker.library import letters, located
+from beetsplug.worker.missed import albums, read_all
+from beetsplug.worker.removal import others
+from beetsplug.worker.tasks import COVER, FIND, tell, told
 
-COVER, FIND, REFRESH = "cover-", "find-", "refresh-"
 CLOSE = 3  # Seconds that two copies of a track can differ in length
 ENOUGH = 0.6  # Share of the album's tracks that a download must have
-
-
-def tell(key, status, **fields):
-    publish(key, {"status": status, "at": now(), **fields})
-
-
-def told(key):
-    try:
-        return json.loads((FEED / key).read_bytes())
-    except (OSError, ValueError):
-        return None
-
-
-def forget():
-    """A request that a restart cut short must not look as if it still runs."""
-    for kind in (COVER, FIND, REFRESH):
-        for path in FEED.glob(kind + "*"):
-            path.unlink()
 
 
 def read(album):
@@ -99,25 +76,6 @@ def cover(lib, request):
     say("done" if covered(lib, album) else "failed")
 
 
-def settle(request):
-    """Report a process that ended without an answer. By then the user may have
-    asked again, which is another request."""
-    key, _, token = request.rpartition("-")
-    last = told(key)
-    if last and last["id"] == token and last["status"] in ("queued", "running"):
-        tell(key, "failed", id=token)
-
-
-def read_all(paths):
-    items = []
-    for path in paths:
-        try:
-            items.append(Item.from_path(os.fsencode(path)))
-        except ReadError:
-            continue
-    return items
-
-
 def same(track, other):
     """Whether two files hold the same track, by title or place, and length."""
     apart = abs((track.length or 0) - (other.length or 0))
@@ -140,17 +98,6 @@ def compare(tracks, audio):
     return found
 
 
-def folders_in(downloads):
-    for root in downloads:
-        for found, files in albums_in_dir(os.fsencode(root)):
-            folders = [Path(os.fsdecode(path)) for path in found]
-            audio = [Path(os.fsdecode(path)) for path in files]
-            audio = [path for path in audio if path.suffix.lower() in AUDIO]
-            linked = any(path.is_symlink() for path in folders + audio)
-            if audio and folders[0] != Path(root) and not linked:
-                yield folders, audio
-
-
 def find(lib, album, downloads, known=()):
     """The best download for an album and whether it helps, or None. It helps with
     a file that is gone, or when it has more tracks than the library."""
@@ -171,7 +118,7 @@ def find(lib, album, downloads, known=()):
                 best = score, folders
         return best and (best[1], bool(best[0][0] or best[0][1]))
 
-    places = list(folders_in(downloads))
+    places = list(albums(downloads))
     sure = [p for p in places if {*map(str, p[0])} & {*known}]
     named = [p for p in places if len(title) > 2 and title in letters(str(p[0][0]))]
     result = weigh([*sure, *(p for p in named if p not in sure)])

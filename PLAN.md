@@ -15,7 +15,7 @@ notes](backend/README.md).
 ## How it works with Beets
 
 A first proof ran Beets 2.15.0 against generated FLACs and controlled provider
-answers. It settled these points, which the [checks](observer/check.sh) cover
+answers. It settled these points, which the [checks](worker/checks/check.sh) cover
 since.
 
 - Beets keeps matching, ranking, tagging and file operations. A custom
@@ -82,7 +82,7 @@ decisions under the write lock.
 
 ### v0.1 — See what happened
 
-**Verified locally.** [The observer check](observer/check.py) exercises
+**Verified locally.** [The observer check](worker/checks/inbox_check.py) exercises
 quiet imports and watcher reports. An offline replay captured one duplicate
 and two imports with artwork. A restart with an empty feed recovered all
 three attempts from SQLite. The passive observer does not intercept an
@@ -106,7 +106,7 @@ weighted penalties, track mapping, provider links and MusicBrainz searches.
 Discogs results have only been exercised with demo data.
 
 Accepting a reviewed MusicBrainz release through a private HTTP worker,
-[verified](observer/worker_check.py) against repeats, changed sources,
+[verified](worker/checks/worker_check.py) against repeats, changed sources,
 duplicates and imports killed at each stage. Matching a source again,
 including historical skips, for a fresh review that never imports by itself.
 Loading a release by link or ID when the search did not offer it. Repeating
@@ -158,7 +158,7 @@ format filter and recent additions first. Album details with tracks,
 quality, size, folders and links to and from the import. It replaces the
 separate view of recent additions.
 
-Deleting an album after confirmation, [verified](observer/worker_check.py)
+Deleting an album after confirmation, [verified](worker/checks/worker_check.py)
 against changed albums, shared and foreign files, failures and kills
 halfway. Beets' incremental history keeps the download dismissed. Extra
 files such as logs are reported, not deleted.
@@ -182,7 +182,7 @@ files such as logs are reported, not deleted.
 library, with its quality, tracks, edition, size and date. Keep the
 existing album, keep both, replace it, or defer. A replacement deletes the
 old album only after the new files are checked,
-[verified](observer/worker_check.py) against kills, damaged copies, shared
+[verified](worker/checks/worker_check.py) against kills, damaged copies, shared
 folders and reused IDs.
 
 - **Policy** — A watcher import only waits for this choice with
@@ -242,7 +242,7 @@ Make the repository fit to publish, build and update without this bench.
 
 1. **Clean the repository** — **Done.** Remove what only served the first proof, and
    anything private. Keep what the checks still use.
-2. **Refactor** — Review the code for duplication and files that do too much.
+2. **Refactor** — **Done.** Review the code for duplication and files that do too much.
    Behaviour stays the same.
 3. **Build and dependencies** — Replace httpx with httpx2, move to Python
    3.15, and leave no version that only a person would remember to update.

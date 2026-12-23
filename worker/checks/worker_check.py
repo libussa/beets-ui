@@ -73,7 +73,7 @@ spare = str(UUID(int=99))
 # Hostile settings. Only the worker's own session protects the library and
 # downloads, and the watcher's skips are recorded as done.
 (config / "config.yaml").write_text("""
-pluginpath: [/proof,/observer,/config/plugins]
+pluginpath: [/checks, /config/plugins]
 plugins: musicbrainz offline crash inbox worker
 library: /config/test.db
 directory: /music

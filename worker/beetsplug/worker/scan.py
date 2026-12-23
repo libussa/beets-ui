@@ -13,7 +13,7 @@ from uuid import UUID
 
 from beets import logging
 from beetsplug.inbox import AUDIO, FEED, now, publish
-from beetsplug.library import (
+from beetsplug.worker.library import (
     connect,
     lacking,
     letters,

@@ -13,9 +13,9 @@ from pathlib import Path
 from beets import config, plugins
 from beets.library import FileOperationError, Item, ReadError
 from beets.metadata_plugins import get_metadata_source
-from beetsplug.library import letters, located
-from beetsplug.removal import Refused
-from beetsplug.repair import REFRESH, tell, told
+from beetsplug.worker.jobs import Refused
+from beetsplug.worker.library import letters, located
+from beetsplug.worker.tasks import REFRESH, tell, told
 
 BUSY = ("looking", "queued", "running")
 # Beets measures the length itself, and a provider can change the address of a

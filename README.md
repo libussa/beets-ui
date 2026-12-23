@@ -167,7 +167,7 @@ Run the offline observer and worker checks against Beets 2.15.0. They
 include changed sources and imports killed at each stage.
 
 ```bash
-observer/check.sh
+worker/checks/check.sh
 ```
 
 With the frontend built, install the Playwright browser if it is missing.

@@ -12,7 +12,7 @@ from synthetic import other, release, source, strong, weak
 config = Path("/config")
 assert not any(config.iterdir())
 (config / "config.yaml").write_text("""
-pluginpath: [/proof,/observer,/config/plugins]
+pluginpath: [/checks, /config/plugins]
 plugins: musicbrainz rewrite vinyl offline inbox
 musicbrainz: {data_source_mismatch_penalty: 0}
 library: /config/test.db
@@ -97,7 +97,7 @@ Path("/downloads/Weak/origin.yaml").write_text(
 )
 Path("/downloads/Absent/origin.yaml").write_text("Name: [broken")
 shutil.copytree("/downloads/Exact", "/downloads/Duplicate")
-report = [sys.executable, "/observer/inbox.py"]
+report = [sys.executable, "-m", "beetsplug.inbox"]
 attempt = subprocess.check_output(
     [*report, "waiting", "/downloads/Weak"], text=True
 ).strip()
