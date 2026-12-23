@@ -175,7 +175,11 @@ li p { width:100%; font-size:12px }
 li strong { color:var(--ink); font-weight:500 }
 li small { font-size:12px }
 .blank { min-height:270px; color:var(--sub); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px }
-.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:30px 24px; padding-bottom:45px }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:22px 16px; padding-bottom:45px }
+.grid.medium { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:26px 20px }
+.grid.large { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:30px 24px }
+.grid.small .identity strong { font-size:13px }
+.grid.small .identity span,.grid.small small { font-size:12px }
 .grid .cover { margin-bottom:10px; border-radius:10px }
 .grid button:hover .identity strong { color:var(--accent) }
 .grid small { margin-top:3px; font-size:12px; color:var(--sub) }
@@ -279,8 +283,12 @@ dialog .sleeve { padding-right:39px }
   .albums .facet { display:none }
   .albums .identity { grid-row:auto }
   .toolbar .search { flex:1 1 100% }
-  .toolbar select { flex:1; min-width:0; padding:0 8px }
-  .grid { grid-template-columns:1fr 1fr; gap:22px 14px }
+  .toolbar select { flex:auto; min-width:0; padding:0 4px }
+  .toolbar h1 { flex:1; order:-2 }
+  .toolbar .layout { order:-1 }
+  .grid.small { grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px 10px }
+  .grid.medium { grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 14px }
+  .grid.large { grid-template-columns:minmax(0,1fr) }
   .grid .cover { margin-bottom:5px }
   .activity-filter { padding-inline:13px; gap:8px }
 }

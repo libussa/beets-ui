@@ -96,6 +96,23 @@ test('browse, search and open an album, then follow it to its import', async ({ 
   await expect(album).toContainText('no longer in the library')
 })
 
+test('covers start small, and the chosen size is remembered', async ({ page }) => {
+  await page.goto('/#library')
+  const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width
+  const size = page.getByRole('combobox', { name: 'Cover size' })
+  await expect(size).toHaveValue('small')
+  const small = await width()
+  expect(small).toBeLessThan(160)
+  await size.selectOption('Large')
+  const large = await width()
+  expect(large).toBeGreaterThan(small)
+  await page.reload()
+  await expect(size).toHaveValue('large')
+  expect(await width()).toBe(large)
+  await page.getByRole('button', { name: 'List' }).click()
+  await expect(size).toHaveCount(0)
+})
+
 test('the library falls back to the snapshot, and fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 760 })
   await page.route(/api\/library/, (route) => route.fulfill({ status: 503, json: {} }))

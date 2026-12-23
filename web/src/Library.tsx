@@ -8,6 +8,7 @@ import { Dialog, Empty } from './Dialog'
 const PAGE = 60
 const orders = { added: 'Recently added', artist: 'Artist A–Z', year: 'Newest release' }
 type Order = keyof typeof orders
+const sizes = { small: 'Small', medium: 'Medium', large: 'Large' }
 type Page = { albums: Album[]; total: number; formats: string[] }
 
 class Failed extends Error {
@@ -27,6 +28,7 @@ export function Library({ data, album }: { data: State; album?: number }) {
   const [format, setFormat] = useState('')
   const [count, setCount] = useState(PAGE)
   const [list, setList] = useState(localStorage.getItem('library') === 'list')
+  const [size, setSize] = useState(localStorage.getItem('covers') || 'small')
   const [found, setFound] = useState<Page>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -94,6 +96,10 @@ export function Library({ data, album }: { data: State; album?: number }) {
     setList(next)
     localStorage.setItem('library', next ? 'list' : 'grid')
   }
+  function resize(next: string) {
+    setSize(next)
+    localStorage.setItem('covers', next)
+  }
   return (
     <main className="wrap">
       <div className="toolbar">
@@ -128,6 +134,15 @@ export function Library({ data, album }: { data: State; album?: number }) {
             </select>
           </>
         )}
+        {!list && (
+          <select aria-label="Cover size" title="Cover size" value={size} onChange={(e) => resize(e.target.value)}>
+            {Object.entries(sizes).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="layout" role="group" aria-label="Layout">
           <button className="icon" aria-label="Grid" aria-pressed={!list} onClick={() => layout(false)}>
             <Grid2X2 size={16} />
@@ -150,7 +165,7 @@ export function Library({ data, album }: { data: State; album?: number }) {
       ) : !albums.length ? (
         <Empty search={live ? query || format : ''} label="No albums yet" />
       ) : (
-        <div className={list ? 'albums panel' : 'grid'}>
+        <div className={list ? 'albums panel' : 'grid ' + size}>
           {albums.map((item) => (
             <button key={item.id} onClick={() => (location.hash = 'library/' + item.id)}>
               <Art item={item} />
