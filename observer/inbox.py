@@ -413,10 +413,18 @@ class InboxPlugin(plugins.BeetsPlugin):
             job["content"] = reviewable(job, task)
             reason = getattr(session, "reason", None) or "skipped"
             changed = reason == "source_changed"
-            if provider_error and not task.candidates and not changed:
+            quiet = session.config["quiet"]
+            # Results of another provider must not hide that MusicBrainz is down.
+            answered = any(release_id(match.info) for match in task.candidates)
+            if (
+                provider_error
+                and not answered
+                and not changed
+                and (quiet or not task.candidates)  # Otherwise the user skipped it.
+            ):
                 emit(job, "failed", "provider_failure")
                 return
-            if session.config["quiet"] and reason == "skipped":
+            if quiet and reason == "skipped":
                 reason = "weak" if task.candidates else "empty_results"
             emit(job, "needs_review", reason)
         else:

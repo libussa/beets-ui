@@ -13,7 +13,8 @@ config = Path("/config")
 assert not any(config.iterdir())
 (config / "config.yaml").write_text("""
 pluginpath: [/proof,/observer,/config/plugins]
-plugins: musicbrainz rewrite offline inbox
+plugins: musicbrainz rewrite vinyl offline inbox
+musicbrainz: {data_source_mismatch_penalty: 0}
 library: /config/test.db
 directory: /music
 threaded: no
@@ -41,6 +42,7 @@ longer["tracks"].append(
                 "Duplicate": [strong],
                 "Absent": [],
                 "Outage": "error",
+                "Partial": "error",
             },
             "releases": {
                 weak: release("Cloud"),
@@ -62,7 +64,26 @@ class Rewrite(BeetsPlugin):
         for item in task.items:
             item.label = "Rewritten"
 """)
-for name in ("Weak", "Exact", "Absent", "Outage"):
+# Another provider that still answers when MusicBrainz does not.
+(config / "plugins/vinyl.py").write_text("""
+from beets.autotag import AlbumInfo, TrackInfo
+from beets.metadata_plugins import MetadataSourcePlugin
+class VinylPlugin(MetadataSourcePlugin):
+    data_source = "Vinyl"
+    def candidates(self, items, artist, album, va_likely):
+        if album == "Partial":
+            tracks = [TrackInfo(title="Side", track_id="a", index=1, length=1)]
+            yield AlbumInfo(
+                tracks, album=album, artist="Other", album_id="1", data_source="Vinyl"
+            )
+    def item_candidates(self, item, artist, title):
+        return []
+    def album_for_id(self, album_id):
+        return None
+    def track_for_id(self, track_id):
+        return None
+""")
+for name in ("Weak", "Exact", "Absent", "Outage", "Partial"):
     source(name)
 # Three files. One candidate has two tracks, the other has three.
 shutil.copy("/downloads/Weak/2.flac", "/downloads/Weak/3.flac")
@@ -87,6 +108,7 @@ subprocess.run(
         "/downloads/Exact",
         "/downloads/Duplicate",
         "/downloads/Outage",
+        "/downloads/Partial",
         "/downloads/Absent",
     ],
     check=True,
@@ -136,6 +158,8 @@ for match in jobs["Weak"]["candidates"]:
 assert not match["missing"] and not match["extra"]
 assert jobs["Outage"]["history"][-1]["status"] == "failed"
 assert jobs["Outage"]["history"][-1]["reason"] == "provider_failure"
+assert jobs["Partial"]["history"][-1]["reason"] == "provider_failure"
+assert [match["provider"] for match in jobs["Partial"]["candidates"]] == ["Vinyl"]
 assert jobs["Absent"]["history"][-1]["reason"] == "empty_results"
 assert jobs["Duplicate"]["duplicates"] == [album["id"]]
 assert jobs["Duplicate"]["history"][-1]["status"] == "duplicate"
