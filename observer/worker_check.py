@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
@@ -40,7 +41,7 @@ parts = {
         "Remixed",
         "Untitled",
     ],
-    "automatic": ["Back", "Dead", "Chosen"],
+    "automatic": ["Back", "Dead", "Held", "Chosen"],
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Linked"],
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
@@ -148,16 +149,16 @@ def jobs(name):
     return sorted(found, key=lambda j: j["history"][-1]["at"])
 
 
-def post(job, key, token="secret", operation=None):
+def post(job, key, token="secret", operation=None, **extra):
     # Without a release, match again.
     request = urllib.request.Request(
         "http://127.0.0.1:8338/" + (operation or ("accept" if key else "retry")),
-        json.dumps({"job": job, "release": key}).encode(),
+        json.dumps({"job": job, "release": key, **extra}).encode(),
         {"Authorization": "Bearer " + token},
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return response.status, json.load(response)["attempt"]
+            return response.status, json.load(response).get("attempt")
     except urllib.error.HTTPError as error:
         return error.code, json.load(error)["error"]
 
@@ -208,7 +209,7 @@ if part == "retries":
         settings.write("match: {ignored: missing_tracks}\n")
     releases[ids["Strong"]] = release("Strong")
 if part == "automatic":
-    catalog["search"] |= {"Back": "error", "Dead": "error"}
+    catalog["search"] |= {"Back": "error", "Dead": "error", "Held": "error"}
     with (config / "config.yaml").open("a") as settings:
         settings.write("  retry_minutes: [0.05, 0.05, 0.05]\n")
 if part == "as_is":
@@ -531,8 +532,17 @@ def without_a_release():
     assert (status, reason) == ("imported", "recovered") and job["album_id"]
 
 
+def hold(key, hold):
+    return post(key, None, operation="hold", hold=hold)
+
+
 def automatic():
     global worker
+    held = jobs("Held")[-1]["id"]
+    assert hold(held, {"until": None}) == (200, None)
+    for bad in ({"until": "2026-01-01T00:00:00"}, {"until": 5}, {}, "x"):
+        assert hold(held, bad) == (400, "invalid_request")
+    assert hold("x", None) == (409, "unknown_job")
     catalog["search"]["Back"] = [ids["Back"], spare]
     # An import the user confirmed keeps its review instead.
     releases[ids["Chosen"]] = "error"
@@ -554,6 +564,20 @@ def automatic():
     assert back["history"][-1]["status"] == "needs_review" and back["retries"]
     assert len(back["candidates"]) == 2 and albums() == 0
     assert len(jobs("Chosen")) == 2 and "retry_at" not in jobs("Chosen")[-1]
+    assert hold(dead[0]["id"], None) == (409, "superseded")
+
+    # A held lookup waits past its time. A deferred one resumes at its end.
+    assert [job["id"] for job in jobs("Held")] == [held]
+    until = (datetime.now(UTC) + timedelta(seconds=3)).isoformat()
+    assert hold(held, {"until": until}) == (200, None)
+    deadline = time.monotonic() + 20
+    while len(jobs("Held")) == 1 and time.monotonic() < deadline:
+        time.sleep(0.2)
+    resumed = jobs("Held")[1]
+    assert resumed["history"][0]["at"] >= until and "hold" not in resumed
+    outcome(resumed["id"])
+    assert hold(jobs("Held")[-1]["id"], {"until": None}) == (200, None)
+
     # A stale click gets the automatic attempt. A new request starts over.
     assert post(dead[0]["id"], None) == (202, dead[1]["id"])
     assert retry(dead[-1]["id"])[2]["retries"] == 0

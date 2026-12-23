@@ -16,9 +16,10 @@ from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from . import demo
-from .state import ATTENTION, Decision, Store, remember, state, triage
+from .state import ATTENTION, Decision, Store, holds, remember, state, triage
 
 DEFER = timedelta(days=7)
 
@@ -64,15 +65,34 @@ async def lifespan(app):
                 app.state.data = store.data
             app.state.revision += 1
 
+    async def hold():
+        # Repeated until the reports agree, so a worker that was down catches up.
+        while not shutdown.is_set():
+            rows = triage(
+                app.state.data["jobs"], app.state.decisions, datetime.now(UTC)
+            )
+            for job, hold in holds(rows):
+                try:
+                    await call_worker("hold", {"job": job, "hold": hold})
+                except HTTPException as error:
+                    if error.status_code != 409:
+                        break
+            try:
+                await asyncio.wait_for(shutdown.wait(), timeout=2)
+            except TimeoutError:
+                pass
+
     store.poll()
     app.state.data = store.data
     app.state.revision = 1
-    task = asyncio.create_task(refresh())
+    tasks = [asyncio.create_task(refresh())]
+    if app.state.worker:
+        tasks.append(asyncio.create_task(hold()))
     try:
         yield
     finally:
         shutdown.set()
-        await task
+        await asyncio.gather(*tasks)
         store.db.close()
 
 
@@ -129,7 +149,7 @@ async def retry(job: JobId, body: Retry | None = None):
 
 @app.post("/api/jobs/{job}/decision", dependencies=[Depends(same_site)])
 async def decide(job: JobId, body: Decide):
-    """Set a source aside, or restore it. This never reaches the worker."""
+    """Set a source aside, or restore it. It works while the worker is down."""
     row = next((row for row in app.state.data["jobs"] if row["id"] == job), None)
     if not row:
         raise HTTPException(404, "unknown_job")
@@ -152,11 +172,16 @@ async def request(operation, job, release=None):
         return {"attempt": demo_request(operation, job, release)}
     if not app.state.worker:
         raise HTTPException(404, "actions_disabled")
+    body = {"job": job} | ({"release": release} if release else {})
+    return {"attempt": (await call_worker(operation, body))["attempt"]}
+
+
+async def call_worker(operation, body):
     try:
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
             response = await client.post(
                 f"{app.state.worker.rstrip('/')}/{operation}",
-                json={"job": job} | ({"release": release} if release else {}),
+                json=to_jsonable_python(body),
                 headers={
                     "Authorization": f"Bearer {os.getenv('BEETS_UI_WORKER_TOKEN', '')}"
                 },
@@ -168,9 +193,9 @@ async def request(operation, job, release=None):
         raise HTTPException(504, "worker_unknown") from error
     if response.status_code == 409:
         raise HTTPException(409, answer["error"])
-    if response.status_code != 202:
+    if response.status_code not in (200, 202):
         raise HTTPException(502, "worker_error")
-    return {"attempt": answer["attempt"]}
+    return answer
 
 
 def demo_request(operation, job, release):

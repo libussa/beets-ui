@@ -4,10 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from fastapi import HTTPException
+from pydantic_core import to_jsonable_python
 
 from .app import app
 from .proof_feed import convert
-from .state import Decision, Job, Store, state, triage
+from .state import Decision, Job, Store, holds, state, triage
 
 
 def test_replay_and_restart(tmp_path):
@@ -328,6 +330,46 @@ async def test_decisions_need_no_worker_and_survive_a_restart(
         assert await aside() == {}
     async with app.router.lifespan_context(app):
         assert await aside() == {}
+
+
+@pytest.mark.anyio
+async def test_the_worker_catches_up_with_held_retries(monkeypatch, tmp_path, client):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    monkeypatch.setenv("BEETS_UI_WORKER", "http://worker")
+    at = "2026-01-01T00:00:00Z"
+    step = {"status": "failed", "reason": "provider_failure", "at": at}
+    job = {"id": "a", "source": "A", "fingerprint": "f", "history": [step]}
+    report = tmp_path / "a.json"
+    report.write_text(json.dumps(job | {"retry_at": at}))
+    seen = []
+
+    async def call(operation, body):
+        seen.append((operation, body["hold"]))
+        if len(seen) == 1:
+            raise HTTPException(503, "worker_unavailable")
+        body = to_jsonable_python(body["hold"])
+        report.write_text(json.dumps(job | {"retry_at": at, "hold": body}))
+
+    monkeypatch.setattr("backend.app.call_worker", call)
+    url, headers = "/api/jobs/a/decision", {"X-Beets-UI": "1"}
+
+    async def agree(choice):
+        await client.post(url, json={"choice": choice}, headers=headers)
+        for _ in range(80):
+            await asyncio.sleep(0.1)
+            rows = triage(
+                app.state.data["jobs"], app.state.decisions, datetime.now(UTC)
+            )
+            if seen and not list(holds(rows)):
+                return seen[-1]
+        raise AssertionError("The worker never agreed")
+
+    async with app.router.lifespan_context(app):
+        assert await agree("ignored") == ("hold", {"until": None})
+        assert len(seen) >= 2
+        assert (await agree("deferred"))[1]["until"] > datetime.now(UTC)
+        assert await agree(None) == ("hold", None)
 
 
 def test_an_attempt_covers_every_disc_it_joined():

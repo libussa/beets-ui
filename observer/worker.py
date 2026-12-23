@@ -349,7 +349,7 @@ class Worker:
         self.paused = 0  # No automatic retry before this time
         self.stopping = False
         self.queue = queue.Queue()
-        self.deciding = threading.Lock()
+        self.deciding = threading.RLock()
         self.interrupted = [
             job["id"]
             for job in attempts()
@@ -404,9 +404,25 @@ class Worker:
             }
             attempt.pop("receipt", None)
             attempt.pop("retry_at", None)
+            attempt.pop("hold", None)
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
+
+    def hold(self, key, hold):
+        """Hold back automatic retries, until a time or for good, or release them."""
+        with self.deciding:
+            jobs = attempts()
+            job = next((job for job in jobs if job["id"] == key), None)
+            if not job:
+                raise Refused("unknown_job")
+            if latest(jobs)[job["source"]] is not job:
+                raise Refused("superseded")
+            if job["history"][-1]["status"] not in SETTLED:
+                raise Refused("not_settled")
+            if job.get("hold") != hold:
+                publish(key + ".json", {**job, "hold": hold})
+        self.queue.put(None)  # Look again at what is due.
 
     def schedule(self):
         """Queue a failed lookup that is due. Returns how long to wait for more."""
@@ -429,6 +445,10 @@ class Worker:
                     job["retry_at"] = (failed + self.delays[retries]).isoformat()
                     publish(job["id"] + ".json", job)
                 due = datetime.fromisoformat(job["retry_at"]).timestamp()
+                if hold := job.get("hold"):
+                    if not hold["until"]:
+                        continue
+                    due = max(due, datetime.fromisoformat(hold["until"]).timestamp())
                 waiting.append((due, job["id"], job))
         if not waiting:
             return 60
@@ -445,11 +465,13 @@ class Worker:
             wait = 60
             if self.queue.empty():
                 try:
-                    wait = self.schedule()
+                    with self.deciding:
+                        wait = self.schedule()
                 except (Refused, OSError) as error:
                     log.warning(f"No automatic retry ({type(error).__name__})")
             try:
-                return self.queue.get(timeout=wait)
+                if key := self.queue.get(timeout=wait):
+                    return key
             except queue.Empty:
                 pass
         return None
@@ -514,10 +536,15 @@ def handler(worker, token):
             try:
                 size = int(self.headers.get("Content-Length", 0))
                 operation = self.path.removeprefix("/")
-                if operation not in DECISIONS or not 0 < size < 1024:
+                if operation not in (*DECISIONS, "hold") or not 0 < size < 1024:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
                 key, release = body["job"], body.get("release")
+                if operation == "hold" and (hold := body["hold"]) is not None:
+                    until = hold["until"]
+                    if until and not datetime.fromisoformat(until).tzinfo:
+                        raise ValueError
+                    hold = {"until": until}  # None holds them for good.
                 if not isinstance(key, str) or operation == "as-is" and release:
                     raise TypeError
                 if release or operation == "accept":
@@ -525,6 +552,9 @@ def handler(worker, token):
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
             try:
+                if operation == "hold":
+                    worker.hold(key, hold)
+                    return self.reply(200)
                 self.reply(202, attempt=worker.request(operation, key, release))
             except Refused as error:
                 self.reply(409, error=str(error))

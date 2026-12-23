@@ -112,6 +112,10 @@ class AsIs(BaseModel):
     unread: int  # Audio files Beets could not read
 
 
+class Hold(BaseModel):
+    until: AwareDatetime | None = None
+
+
 class Job(Metadata):
     id: str
     source: str
@@ -136,6 +140,8 @@ class Job(Metadata):
     # Automatic lookups in a row so far, and when the worker plans another.
     retries: int = 0
     retry_at: AwareDatetime | None = None
+    # Set by the worker when this service asked it not to retry for now.
+    hold: Hold | None = None
     decision: str | None = None
     history: list[Step] = Field(min_length=1)
 
@@ -153,7 +159,7 @@ class Snapshot(BaseModel):
 
 
 class Decision(BaseModel):
-    """Set one source aside. Only this service reads it, so Beets never does."""
+    """Set one source aside. The worker only learns to hold its retries."""
 
     choice: Literal["ignored", "deferred"]
     until: AwareDatetime | None = None
@@ -185,6 +191,15 @@ def triage(rows, decisions, now: datetime):
             row = {**row, "acceptable": False, "retryable": False, "set_aside": aside}
         results.append(row)
     return results
+
+
+def holds(rows):
+    """Where the worker's automatic retries do not match the decisions yet."""
+    for row in rows:
+        aside = row.get("set_aside")
+        hold = aside and {"until": aside["until"]}
+        if row["current"] and row["retry_at"] and row["hold"] != hold:
+            yield row["id"], hold
 
 
 def state(jobs, snapshot, errors=0, demo=False):

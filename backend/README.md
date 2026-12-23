@@ -113,7 +113,7 @@ and PNG covers up to 8 MiB. Embedded art is not extracted.
 ## Import a reviewed album
 
 [worker.py](../observer/worker.py) is a second plugin in the observer
-directory. `beet worker` serves three private HTTP operations. They accept a
+directory. `beet worker` serves private HTTP operations. They accept a
 listed MusicBrainz release for a reported attempt, import its files as they
 are, or match its source again. It needs the `inbox` plugin, and this configuration.
 
@@ -174,8 +174,13 @@ matching again. It never imports, even on a strong match. Set
 from the UI go first and start the count again. One failed try holds back
 the others for the first delay, so an outage is not met by every album. The
 worker writes the next time to the report as `retry_at`. An import that
-failed is never repeated, to keep its review. The worker cannot see albums
-the UI ignores, so those are retried too and stay hidden.
+failed is never repeated, to keep its review.
+
+Ignoring an album in the UI holds back its automatic lookups. Deferring it
+holds them until that time. The UI sends this as a private `hold` operation
+and repeats it until the report shows the same `hold`, so a worker that was
+down catches up. A lookup already due can run once before that. The worker
+does not watch held files. A change shows once Beets reads the folder again.
 
 Discs of one album are treated as one source, whether inside an album folder
 or beside each other, such as `Album CD1` and `Album CD2`. Beets joins
