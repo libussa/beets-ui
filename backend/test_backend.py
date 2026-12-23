@@ -678,12 +678,13 @@ async def test_notifications_reach_the_browsers_that_asked(
         sent.clear()
         for key in "bcde":
             report(key, "failed", reason="partial_import")
-        report("f", "imported", album_id=1, decision="automatic")
+        extra = {"decision": "automatic", "unanswered": "MusicBrainz"}
+        report("f", "imported", album_id=1, **extra)
         found = await arrived(2)
         assert [name for name, _ in found] == ["all", "all"]
         assert {
             "title": "Imported",
-            "body": "f",
+            "body": "f\nMusicBrainz did not answer",
             "url": "#activity/f",
         } in [text for _, text in found]
         assert "4 imports need you" in [text["title"] for _, text in found]

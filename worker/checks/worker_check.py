@@ -650,7 +650,7 @@ def providers():
 
     # Beets ranks it first, so an automatic retry takes it.
     assert jobs("Auto")[0]["history"][-1]["reason"] == "provider_failure"
-    catalog["search"]["Auto"] = []
+    # MusicBrainz is still down, which the report tells.
     catalog["discogs"]["1004"] = {**release("Auto"), "for": "Auto"}
     save()
     deadline = time.monotonic() + 30
@@ -659,6 +659,8 @@ def providers():
         time.sleep(0.2)
     job = jobs("Auto")[-1]
     assert job["decision"] == "automatic" and provider(job) == ("Discogs", "1004")
+    assert job["unanswered"] == "MusicBrainz"
+    assert jobs("Record")[0]["unanswered"] is None
 
     # A download is matched again with the release that its album has.
     next(Path("/music").rglob("Unrelated B/*.flac")).unlink()

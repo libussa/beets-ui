@@ -623,3 +623,12 @@ test('choose what this browser is notified about, and open an import from a link
   await page.evaluate((id) => (location.hash = 'inbox/' + id), job.id)
   await expect(page.getByRole('complementary').getByRole('heading', { name: 'Orchard Songs' }).first()).toBeVisible()
 })
+
+test('say when an album was matched without MusicBrainz', async ({ page }) => {
+  const { jobs } = await (await page.request.get('/api/state')).json()
+  const job = jobs.find((j: { unanswered: string | null }) => j.unanswered)
+  await page.goto('/#activity/' + job.id)
+  const outcome = page.getByRole('complementary').getByRole('region', { name: 'Outcome' })
+  await expect(outcome).toContainText('MusicBrainz did not answer, so this was matched without it.')
+  await expect(outcome.getByRole('link', { name: 'artist and album' })).toBeVisible()
+})

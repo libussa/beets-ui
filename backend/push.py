@@ -75,7 +75,10 @@ def message(rows):
     [row] = rows
     missed = row["reason"] in ("missed", "possible_match")
     title = "Download was never imported" if missed else TITLES[row["status"]]
-    return {"title": title, "body": names[0][:300], "url": f"{page}/{row['id']}"}
+    body = names[0][:300]
+    if done and row["unanswered"]:
+        body += f"\n{row['unanswered']} did not answer"
+    return {"title": title, "body": body, "url": f"{page}/{row['id']}"}
 
 
 class Push:

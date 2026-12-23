@@ -94,6 +94,7 @@ export type Job = Metadata &
     recommendation: string | null
     candidates: Candidate[]
     provider: string | null
+    unanswered: string | null // The provider that failed during the match
     album_id: number | null
     duplicates: number[]
     decision: string | null

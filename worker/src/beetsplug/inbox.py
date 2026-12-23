@@ -427,7 +427,13 @@ class InboxPlugin(plugins.BeetsPlugin):
         job = self.pending[task]
         provider_error = self.errors.active.pop(task, False)
         folder = base([Path(folder) for folder in job["folders"]])
+        # Results of another provider must not hide that MusicBrainz is down.
+        answered = any(
+            match.info.data_source == "MusicBrainz" for match in task.candidates
+        )
+        silent = provider_error and not answered
         job.update(
+            unanswered="MusicBrainz" if silent else None,
             candidates=[candidate(c, folder) for c in task.candidates],
             recommendation=task.rec.name if task.rec is not None else None,
             decision=session.decision
@@ -443,13 +449,8 @@ class InboxPlugin(plugins.BeetsPlugin):
             reason = getattr(session, "reason", None) or "skipped"
             changed = reason == "source_changed"
             quiet = session.config["quiet"]
-            # Results of another provider must not hide that MusicBrainz is down.
-            answered = any(
-                match.info.data_source == "MusicBrainz" for match in task.candidates
-            )
             if (
-                provider_error
-                and not answered
+                silent
                 and not changed
                 and (quiet or not task.candidates)  # Otherwise the user skipped it.
             ):

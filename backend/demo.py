@@ -44,6 +44,7 @@ RECORDS = [
 ]
 
 
+DISCOGS = 689  # The one album that MusicBrainz did not answer for
 TITLES = [
     "Threshold",
     "Contour",
@@ -335,13 +336,19 @@ def demo():
     )
     add(7, 150, "needs_review", "historical_skip", whole=False)
     for i, album in enumerate(albums[:-1], 8):
+        discogs = album.id == DISCOGS
+        release = {
+            "provider": "Discogs" if discogs else "MusicBrainz",
+            "release_id": str(i * 1000) if discogs else str(UUID(int=i)),
+        }
         add(
             i,
             (i - 7) ** 2 * 60,
             "imported",
             recommendation="strong",
             album_id=album.id,
-            release_id=str(UUID(int=i)),
+            **release,
+            unanswered="MusicBrainz" if discogs else None,
             tags=Tags(artist=album.artist, title=album.title.upper(), media="CD"),
             stored=Tags(
                 artist=album.artist,
@@ -357,8 +364,7 @@ def demo():
                     i,
                     0.045,
                     ["tracks"],
-                    provider="MusicBrainz",
-                    release_id=str(UUID(int=i)),
+                    **release,
                     **tracks(album.tracks, album.tracks, changed=[2]),
                 )
             ],

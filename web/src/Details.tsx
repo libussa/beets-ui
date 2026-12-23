@@ -201,6 +201,7 @@ export function JobDetails({
   const replaced = old && removals.find((removal) => removal.id === job.removal)
   const comparing =
     job.current && job.duplicates.length > 0 && !!accepted && (job.status === 'duplicate' || job.reason === 'possible_match')
+  const alone = job.status === 'imported' && !!job.unanswered
   const importable = job.acceptable && job.candidates.some((match) => match.release_id)
   return (
     <>
@@ -255,7 +256,13 @@ export function JobDetails({
             )}
           </div>
         )}
-        {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
+        {alone && (
+          <p>
+            {job.unanswered} did not answer, so this was matched without it. It may have the same release with more
+            metadata.
+          </p>
+        )}
+        {(job.status === 'needs_review' || job.retryable || alone) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}
         {accepted && job.retryable && job.whole === false && (
           <p>
