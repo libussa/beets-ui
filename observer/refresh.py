@@ -235,7 +235,8 @@ def run(lib, request):
                 say("failed", reason="write_failed")
                 return
         item.store()
-    album.store()
+    # Otherwise it copies its fields to every track, also those left as they were.
+    album.store(inherit=False)
     # Some formats, and plugins such as zero, do not keep every tag.
     album = lib.get_album(album_id)
     left = apply(lib, album, list(album.items()), seen["values"])

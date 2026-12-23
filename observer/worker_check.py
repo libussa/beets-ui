@@ -1120,6 +1120,16 @@ def delete(album, revision=None):
     return post(None, None, operation="delete", **request)
 
 
+    lib = Library(str(config / "test.db"), "/music")
+    _, extra = sorted(lib.get_album(cut).items(), key=lambda item: item.track)
+    kept = dict(extra), extra.filepath.read_bytes()
+    answer = apply(cut, preview)
+    assert (answer["status"], answer["left"]) == ("done", []), answer
+    assert [item.year for item in lib.items(f"album_id:{cut} track+")] == [2002, 0]
+    assert lib.get_album(cut).year == 2002
+    extra = lib.get_item(extra.id)
+    assert (dict(extra), extra.filepath.read_bytes()) == kept
+    assert compare(cut)["status"] == "same"
 def deleted(key):
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
