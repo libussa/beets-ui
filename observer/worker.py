@@ -425,14 +425,17 @@ def lookup_failed(job):
     )
 
 
-def unattended(job):
-    """Whether only a failed lookup kept the watcher from deciding on this album.
+def unattended(job, jobs):
+    """Whether only failed lookups kept the watcher from deciding on this album.
     Once the user has had a review of it, or asked for a release, they decide."""
-    if not lookup_failed(job):
-        return False
-    if "request" in job:
-        return job.get("auto_import", False) and not job["request"]["release"]
-    return job.get("decision") == "automatic"
+    return all(
+        lookup_failed(other)
+        and not other.get("request", {}).get("release")
+        # A report of the watcher, rather than of an import someone attended
+        and ("request" in other or other.get("decision") == "automatic")
+        for other in jobs
+        if covers(other) & covers(job)
+    )
 
 
 class Worker:
@@ -442,9 +445,11 @@ class Worker:
         self.downloads = downloads
         self.age = age  # Seconds without a change before a download counts
         self.delays = [timedelta(minutes=minutes) for minutes in delays]
-        self.backoff = 0  # No automatic retry before this time
         self.held = None  # The open lock file, while imports are paused
+        self.ready = None  # The same, for the automatic retry about to run
         self.resumed = 0
+        self.backoff = 0  # No automatic retry before this time
+        self.allow()
         self.stopping = False
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
@@ -510,7 +515,9 @@ class Worker:
                 "retries": job.get("retries", 0) + 1 if automatic else 0,
                 # Only an automatic one imports, but one from the user that
                 # fails as well must not end that.
-                "auto_import": operation == "retry" and not release and unattended(job),
+                "auto_import": operation == "retry"
+                and not release
+                and unattended(job, jobs),
                 "history": [],
             }
             attempt.pop("receipt", None)
@@ -564,6 +571,12 @@ class Worker:
                 publish(key + ".json", {**job, "hold": hold})
         self.queue.put(None)  # Look again at what is due.
 
+    def allow(self):
+        """Give the UI time to say what the user set aside in the meantime."""
+        if self.delays:
+            grace = min(60, self.delays[0].total_seconds())
+            self.backoff = max(self.backoff, time.time() + grace)
+
     def pause(self, paused):
         """Make the watcher and automatic retries wait. Requests still run."""
         with self.deciding:
@@ -572,6 +585,7 @@ class Worker:
             elif not paused and PAUSE.exists():
                 PAUSE.unlink()
                 self.resumed = time.time()
+                self.allow()
         self.queue.put(None)  # Take or release the lock now.
 
     def keep(self):
@@ -582,19 +596,23 @@ class Worker:
                 self.held.close()
                 self.held = None
         elif not self.held:
-            file = open(self.lock, "rb")  # noqa: SIM115
-            try:
-                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                file.close()
-                return False
-            self.held = file
+            self.held = self.take()
+            return bool(self.held)
         return True
 
+    def take(self):
+        """The open lock file, or None when an import is running."""
+        file = open(self.lock, "rb")  # noqa: SIM115
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            file.close()
+            return None
+        return file
+
     def schedule(self):
-        """Queue a failed lookup that is due. Returns how long to wait for more."""
-        if PAUSE.exists():
-            return 60
+        """Queue a failed lookup that is due. Returns how long to wait for more.
+        It plans them during a pause too, as the UI only holds planned ones."""
         waiting = []
         jobs = attempts()
         followed = {job["request"]["job"] for job in jobs if "request" in job}
@@ -612,7 +630,7 @@ class Worker:
                 if "retry_at" not in job:
                     failed = datetime.fromisoformat(job["history"][-1]["at"])
                     job["retry_at"] = (failed + self.delays[retries]).isoformat()
-                    job["auto_import"] = unattended(job)
+                    job["auto_import"] = unattended(job, jobs)
                     publish(job["id"] + ".json", job)
                 due = datetime.fromisoformat(job["retry_at"]).timestamp()
                 if hold := job.get("hold"):
@@ -625,9 +643,24 @@ class Worker:
         due, key, job = min(waiting)
         wait = max(due, self.backoff) - time.time()
         if wait <= 0:
+            if PAUSE.exists():
+                return 60
+            # Once queued it can no longer be set aside, so do not queue it to
+            # wait for the watcher.
+            self.ready = self.take()
+            if not self.ready:
+                return 2
             release = job.get("request", {}).get("release")
-            self.request("retry", key, release, automatic=True)
+            try:
+                self.request("retry", key, release, automatic=True)
+            except BaseException:
+                self.release()
+                raise
         return min(max(wait, 1), 60)
+
+    def release(self):
+        self.ready.close()
+        self.ready = None
 
     def next(self):
         """The next request, or an automatic retry when nothing else waits."""
@@ -714,6 +747,12 @@ class Worker:
         """Wait for the lock shared with the watcher. Yields None when stopping."""
         if self.held:
             yield self.held.fileno()
+            return
+        if self.ready:
+            try:
+                yield self.ready.fileno()
+            finally:
+                self.release()
             return
         with open(self.lock, "rb") as file:
             while not self.stopping:

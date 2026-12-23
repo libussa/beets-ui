@@ -175,7 +175,7 @@ matching again. When it was the watcher's own lookup that failed, such a
 repeat imports a strong MusicBrainz match, with the checks of an accepted
 release. A weak match, a duplicate or a strong match from another provider
 waits for review. So does any album the user already had a review of, or
-loaded a release for. The report says which applies as `auto_import`. Set
+loaded a release for, even when the watcher reads it again. The report says which applies as `auto_import`. Set
 `worker.retry_minutes` to other delays, or `[]` to turn this off. Requests
 from the UI go first and start the count again. One failed try holds back
 the others for the first delay, so an outage is not met by every album. The
@@ -185,14 +185,18 @@ failed is never repeated, to keep its review.
 Ignoring an album in the UI holds back its automatic lookups. Deferring it
 holds them until that time. The UI sends this as a private `hold` operation
 and repeats it until the report shows the same `hold`, so a worker that was
-down catches up. A lookup already due can run once before that, and import.
+down catches up. After a start or a pause, automatic lookups wait up to a
+minute for that. One that is due is only queued once the watcher is idle,
+since a queued one can no longer be set aside.
 The worker does not watch held files. A change shows once Beets reads the folder again.
 
 Pausing makes the worker hold the watcher's lock itself, so the watcher needs
 no change and keeps its queue. The worker runs requests under the lock it
 holds. It keeps a `paused` file in the feed, takes the lock again after a
 restart, and reports no missed downloads until `missed_minutes` after
-resuming. When the worker stops, the lock is free and the watcher goes on.
+resuming. It checks for a free lock twice a second, so a watcher needs a gap
+between two imports, such as its settle time. Until then the state already
+says paused. When the worker stops, the lock is free and the watcher goes on.
 
 Discs of one album are treated as one source, whether inside an album folder
 or beside each other, such as `Album CD1` and `Album CD2`. Beets joins

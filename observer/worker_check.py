@@ -646,19 +646,44 @@ def automatic():
     assert post(dead[0]["id"], None) == (202, dead[1]["id"])
     assert retry(dead[-1]["id"])[2]["retries"] == 0
 
-    # A restart while one waits for the watcher uses up that try, not the rest.
+    # One that is due waits for the watcher without a request, so that the user
+    # can still set it aside.
     with open(config / "lock", "rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        while jobs("Dead")[-1]["retries"] != 1:
-            time.sleep(0.2)
-        worker.kill()
-        worker.wait()
+        time.sleep(6)
+        assert not jobs("Dead")[-1]["retries"] and "retry_at" in jobs("Dead")[-1]
+
+    # The watcher reads a reviewed album again. It stays with the user.
+    catalog["search"]["Asked"] = "error"
+    save()
+    subprocess.run(["beet", "import", "-q", "-I", "/downloads/Asked"], check=True)
+    again = jobs("Asked")[-1]
+    assert (
+        again["history"][-1]["reason"] == "provider_failure" and "request" not in again
+    )
+    catalog["search"]["Asked"] = [ids["Asked"]]
+    save()
+    deadline = time.monotonic() + 30
+    while jobs("Asked")[-1]["history"][-1]["reason"] != "strong_match":
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    assert jobs("Asked")[-1]["retries"] and albums() == 2
+
+    # A crash uses up that try, not the rest. The next waits for the UI first.
+    outcome(jobs("Dead")[-1]["id"])
+    retry(jobs("Dead")[-1]["id"])
+    (config / "crash").write_text("start both")
+    assert worker.wait(30)
     worker = start()
+    began = time.time()
     deadline = time.monotonic() + 20
     while jobs("Dead")[-1]["retries"] != 2 and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert jobs("Dead")[-2]["history"][-1]["reason"] == "interrupted"
-    assert outcome(jobs("Dead")[-1]["id"])[1] == "provider_failure"
+    dead = jobs("Dead")
+    assert dead[-2]["history"][-1]["reason"] == "interrupted"
+    first = datetime.fromisoformat(dead[-1]["history"][0]["at"]).timestamp()
+    assert first >= began + 1.5
+    assert outcome(dead[-1]["id"])[1] == "provider_failure"
 
 
 def get(path, token="secret", **params):
@@ -1222,6 +1247,15 @@ def pausing():
     assert accept("Good")[0] == "imported" and not free()
     catalog["search"]["Later"] = [ids["Later"], spare]
     save()
+    # The user ignores one that failed meanwhile. It must not run on resuming.
+    source("Quiet")
+    catalog["search"]["Quiet"] = "error"
+    save()
+    subprocess.run(["beet", "import", "-q", "/downloads/Quiet"], check=True)
+    while "retry_at" not in jobs("Quiet")[-1]:
+        time.sleep(0.2)
+        post("x", None, operation="pause", paused=True)
+    assert hold(jobs("Quiet")[-1]["id"], {"until": None}) == (202, None)
     source("New")
     time.sleep(11)  # Past the retry, and the age of a missed download
     assert len(jobs("Later")) == 1 and not jobs("New") and not free()
@@ -1237,7 +1271,9 @@ def pausing():
         assert time.monotonic() < deadline
         time.sleep(0.2)
     assert outcome(jobs("Later")[-1]["id"])[0] == "needs_review"
-    shutil.rmtree("/downloads/New")
+    assert len(jobs("Quiet")) == 1
+    for name in ("New", "Quiet"):
+        shutil.rmtree(f"/downloads/{name}")
 
 
 def lone(disc, *options):
