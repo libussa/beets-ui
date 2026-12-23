@@ -1,5 +1,6 @@
 """Invented records. Never reads or populates the user's database or feed."""
 
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -342,3 +343,57 @@ def demo():
         Snapshot(at=now, albums=albums),
         {ignored.source: Decision(choice="ignored", job=ignored.id)},
     )
+
+
+def browse(albums, q, format, sort, offset, limit):
+    def plain(text):
+        text = unicodedata.normalize("NFD", text.lower())
+        return "".join(c for c in text if not unicodedata.combining(c))
+
+    def matches(album):
+        text = [album.artist, album.title, str(album.year), *TITLES[: album.tracks]]
+        return all(word in plain(" ".join(text)) for word in plain(q).split())
+
+    found = [a for a in albums if matches(a) and format in ("", a.format)]
+    keys = {
+        "added": lambda a: (-a.added.timestamp(), -a.id),
+        "artist": lambda a: (plain(a.artist), a.year),
+        "year": lambda a: (-a.year, plain(a.artist)),
+    }
+    return {
+        "albums": sorted(found, key=keys[sort])[offset : offset + limit],
+        "total": len(found),
+        "formats": sorted({a.format for a in albums}),
+    }
+
+
+def details(albums, key):
+    album = next((a for a in albums if a.id == key), None)
+    if not album:
+        return None
+    items = [
+        {
+            "file": f"{n:02} {title}.flac",
+            "size": 24_000_000 + n * 900_000,
+            "disc": 1,
+            "track": n,
+            "title": title,
+            "artist": album.artist,
+            "length": 171 + n * 17 % 90,
+            "format": album.format,
+            "bitrate": 912_000,
+            "samplerate": 44_100,
+            "bitdepth": 16,
+        }
+        for n, title in enumerate(TITLES[: album.tracks], 1)
+    ]
+    return {
+        **album.model_dump(),
+        "label": "Sample Editions",
+        "catalog": f"SE-{key:03}",
+        "country": "FR",
+        "discogs_id": None,
+        "folders": [f"/music/{album.artist}/{album.year} {album.title}"],
+        "size": sum(item["size"] for item in items),
+        "items": items,
+    }

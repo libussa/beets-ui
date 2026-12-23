@@ -68,8 +68,11 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   status or press `/` to search. Open the header indicator for feed errors
   and the last observed import and snapshot times. A connected browser
   cannot establish whether the watcher is running.
-- **Recently added** displays up to 24 albums from the latest library
-  snapshot. Albums can predate the observer.
+- **Library** shows every album, newest first, as covers or a list. Search
+  by artist, album, year or track, and filter by format. Open an album for
+  its tracks, quality, size and folder, and to see how it was imported. This
+  reads the library through the worker. Without it, the page shows up to 24
+  albums from the latest snapshot.
 
 The [Beets observer guide](backend/README.md) covers the report directory,
 snapshot command, optional watcher events and tests. The passive observer

@@ -9,13 +9,14 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
 
-from beets.library import Item
+from beets.library import Item, Library
 from bench import file_hashes, snapshot
 from mutagen.flac import FLAC
 from synthetic import release, source
@@ -45,6 +46,7 @@ parts = {
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Linked"],
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
+    "library": ["Good"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -597,6 +599,89 @@ def automatic():
     assert outcome(jobs("Dead")[-1]["id"])[1] == "provider_failure"
 
 
+def get(path, token="secret", **params):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:8338/{path}?{urllib.parse.urlencode(params)}",
+        headers={"Authorization": "Bearer " + token},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            data = response.read()
+            json_type = response.headers["Content-Type"] == "application/json"
+            return response.status, json.loads(data) if json_type else data
+    except urllib.error.HTTPError as error:
+        return error.code, json.load(error)["error"]
+
+
+def browsing():
+    assert accept("Good")[0] == "imported"
+    lib = Library(str(config / "test.db"), "/music")
+    picture = b"\x89PNG\r\n\x1a\nrest"
+    for n, (artist, title, song, kind) in enumerate(
+        [
+            ("Björk", "Début", "Venus 100%", "MP3"),
+            ("Abel", "Later", "Moon", "FLAC"),
+            ("Zed", "Old", "Under_score", "FLAC"),
+        ],
+        1,
+    ):
+        item = Item(albumartist=artist, artist=artist, album=title, title=song)
+        item.update(
+            {"format": kind, "year": 1990 + n, "path": f"/music/{n}.x".encode()}
+        )
+        album = lib.add_album([item])
+        album.added = n  # Older than the import
+        album.store()
+    Path("/music/art.png").write_bytes(picture)
+    album.artpath = b"/music/art.png"
+    album.store()
+    Path("/downloads/link").symlink_to("/music/art.png")
+    before = snapshot(config / "test.db")
+
+    def titles(**params):
+        status, page = get("albums", **params)
+        assert status == 200, page
+        return [a["title"] for a in page["albums"]]
+
+    good = "dooG Unrelated"
+    assert titles() == [good, "Old", "Later", "Début"]
+    assert titles(sort="artist") == ["Later", good, "Début", "Old"]
+    assert titles(sort="year")[:3] == ["Old", "Later", "Début"]
+    assert titles(q="bjork DEBUT") == titles(q="björk 1991") == ["Début"]
+    assert titles(q="100%") == ["Début"] and titles(q="under_s") == ["Old"]
+    assert titles(q="moon") == [good, "Later"] and titles(q="r_o") == []
+    assert titles(q="moon", format="FLAC", sort="artist") == ["Later", good]
+    assert titles(format="MP3") == ["Début"]
+    page = get("albums", offset=1, limit=2)[1]
+    assert [a["title"] for a in page["albums"]] == ["Old", "Later"]
+    assert page["total"] == 4 and page["formats"] == ["FLAC", "MP3"]
+
+    status, found = get(f"albums/{get('albums')[1]['albums'][0]['id']}")
+    assert status == 200, found
+    assert found["tracks"] == 2 and found["release_id"] == ids["Good"]
+    files = list(Path(found["folders"][0]).iterdir())
+    assert sorted(t["file"] for t in found["items"]) == sorted(f.name for f in files)
+    assert found["size"] == sum(f.stat().st_size for f in files)
+    assert [t["title"] for t in found["items"]] == ["Sun", "Moon"]
+    [gone] = get(f"albums/{album.id}")[1]["items"]
+    assert gone["size"] is None
+
+    assert get(f"albums/{album.id}/art") == (200, picture)
+    album.artpath = b"/downloads/link"
+    album.store()
+    for path in (f"albums/{album.id}/art", f"albums/{album.id - 1}/art", "albums/99"):
+        assert get(path) == (404, "not_found")
+    for path in ("albums/99/art", "library", "albums/1/other", "../config.yaml"):
+        assert get(path) == (404, "not_found")
+    for bad in ({"sort": "id; DROP"}, {"lib": "x"}, {"limit": "x"}, {"offset": 2**70}):
+        assert get("albums", **bad) == (400, "invalid_request")
+    assert get("albums", token="other") == (401, "unauthorized")
+    album.artpath = b"/music/art.png"
+    album.store()
+    assert snapshot(config / "test.db") == before
+    Path("/downloads/link").unlink()
+
+
 def lone(disc, *options):
     """What a watcher reports when it takes one disc at a time."""
     subprocess.run(
@@ -802,6 +887,7 @@ worker = start()
     "automatic": automatic,
     "discs": siblings,
     "layouts": layouts,
+    "library": browsing,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

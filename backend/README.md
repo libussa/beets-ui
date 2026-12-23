@@ -210,6 +210,17 @@ stay in the music directory.
 beet remove -a id:ALBUM_ID
 ```
 
+## Browse the library
+
+The worker also answers `GET /albums`, `/albums/ID` and `/albums/ID/art`,
+with the same token. [library.py](../observer/library.py) opens the database
+read-only for each request, so browsing cannot change it and needs no lock.
+Every word of a search must match the artist, title, year or a single track,
+ignoring accents. It is plain text, not a Beets query. A search over 60,000
+tracks took under half a second on the bench.
+
+An album whose import is still running can already be listed.
+
 ## API and limits
 
 The UI process defaults to `.bench/feed`, `.bench/ui.sqlite` and `web/dist`
@@ -234,6 +245,10 @@ only invented in-memory examples. Use a single Uvicorn worker.
   database. They match file names, sizes and modification times, so touching
   a file also brings an album back. So does a first scan of a source that
   had no such record when it was set aside.
+- `GET /api/library` searches the library through the worker. It takes `q`,
+  `format`, `sort` (`added`, `artist` or `year`), `offset` and `limit`.
+  `GET /api/library/{id}` adds the tracks, folders and size of one album,
+  and `GET /api/library/{id}/art` its cover.
 - `GET /api/art/{name}` serves hash-named covers from the feed only.
 
 Health reports observation times and feed/database errors. It cannot prove

@@ -22,7 +22,28 @@ type Metadata = {
   artwork: string | null
   release_id: string | null
 }
-export type Album = Metadata & { id: number; added: string }
+export type Album = Metadata & { id: number; added: string | null }
+export type AlbumDetails = Album & {
+  label: string | null
+  catalog: string | null
+  country: string | null
+  discogs_id: number | null
+  folders: string[]
+  size: number
+  items: {
+    file: string
+    size: number | null
+    disc: number | null
+    track: number | null
+    title: string | null
+    artist: string | null
+    length: number | null
+    format: string | null
+    bitrate: number | null
+    samplerate: number | null
+    bitdepth: number | null
+  }[]
+}
 export type Tags = Record<
   'artist' | 'title' | 'country' | 'label' | 'catalog' | 'media' | 'edition',
   string | null

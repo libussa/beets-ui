@@ -193,7 +193,11 @@ export function JobDetails({
         {job.current && job.reason === 'provider_failure' && !job.retry_at && job.retries > 0 && !job.set_aside && (
           <p>Automatic retries stopped after {job.retries}.</p>
         )}
-        {job.album_id && <span>Album #{job.album_id}</span>}
+        {job.album_id && (
+          <a className="release" href={'#library/' + job.album_id}>
+            Album #{job.album_id} in the library
+          </a>
+        )}
         <Release id={job.release_id} />
         {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}

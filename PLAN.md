@@ -181,6 +181,11 @@ only been exercised with demo data.
 
 ### v0.3 — Browse and delete (first complete release)
 
+**Done on the bench** — The library view with covers and list, search, a
+format filter and recent additions first. Album details with tracks,
+quality, size, folders and links to and from the import. It replaces the
+separate view of recent additions. **Next** — Deletion.
+
 - Add **Library** with artwork grid and compact list, artist/album/track
   search, filters and configurable last X albums sorted by `added-`, then
   `id-`. Distinguish library additions from job history. Link both ways.

@@ -372,6 +372,50 @@ async def test_the_worker_catches_up_with_held_retries(monkeypatch, tmp_path, cl
         assert await agree(None) == ("hold", None)
 
 
+@pytest.mark.anyio
+async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, client):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.delenv("BEETS_UI_WORKER", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    answers = {
+        "albums": httpx.Response(200, json={"albums": []}),
+        "albums/1": httpx.Response(404, json={}),
+        "albums/1/art": httpx.Response(
+            200, content=b"x", headers={"content-type": "image/png"}
+        ),
+        "albums/2/art": httpx.Response(
+            200, content=b"x", headers={"content-type": "text/html"}
+        ),
+        "albums/2": httpx.Response(503, json={}),
+    }
+    seen = []
+
+    async def reach(method, path, params):
+        seen.append((method, params))
+        return answers[path]
+
+    monkeypatch.setattr("backend.app.reach_worker", reach)
+
+    async def get(path):
+        response = await client.get("/api/library" + path)
+        return response.status_code
+
+    async with app.router.lifespan_context(app):
+        assert await get("") == 404 and not seen
+        app.state.worker = "http://worker"
+        assert await get("?q=a%26b&sort=year&offset=60") == 200
+        expected = {"q": "a&b", "format": "", "sort": "year", "offset": 60, "limit": 60}
+        assert seen == [("GET", expected)]
+        for bad in ("?sort=x", "?limit=999", "/x", "/0"):
+            assert await get(bad) == 422
+        assert [await get(p) for p in ("/1", "/2", "/1/art", "/2/art")] == [
+            404,
+            503,
+            200,
+            502,
+        ]
+
+
 def test_an_attempt_covers_every_disc_it_joined():
     def job(key, source, day, folders):
         at = f"2026-01-0{day}T00:00:00Z"

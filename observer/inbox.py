@@ -48,7 +48,8 @@ def publish(name, data):
     temp.replace(path)
 
 
-def cover(path):
+def picture(path):
+    """The bytes and type of a small JPEG or PNG file, or None."""
     if (
         not path
         or path.is_symlink()
@@ -58,12 +59,17 @@ def cover(path):
         return None
     data = path.read_bytes()
     if data.startswith(b"\xff\xd8\xff"):
-        suffix = ".jpg"
+        return data, "jpg"
     elif data.startswith(b"\x89PNG\r\n\x1a\n"):
-        suffix = ".png"
-    else:
+        return data, "png"
+    return None
+
+
+def cover(path):
+    if not (found := picture(path)):
         return None
-    name = hashlib.sha256(data).hexdigest() + suffix
+    data, kind = found
+    name = f"{hashlib.sha256(data).hexdigest()}.{kind}"
     publish("art/" + name, data)
     return "/api/art/" + name
 

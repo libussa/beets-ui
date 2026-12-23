@@ -10,12 +10,12 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, PositiveInt
 from pydantic_core import to_jsonable_python
 
 from . import demo
@@ -176,26 +176,81 @@ async def request(operation, job, release=None):
     return {"attempt": (await call_worker(operation, body))["attempt"]}
 
 
-async def call_worker(operation, body):
+async def reach_worker(method, path, **options):
     try:
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
-            response = await client.post(
-                f"{app.state.worker.rstrip('/')}/{operation}",
-                json=to_jsonable_python(body),
+            return await client.request(
+                method,
+                f"{app.state.worker.rstrip('/')}/{path}",
                 headers={
                     "Authorization": f"Bearer {os.getenv('BEETS_UI_WORKER_TOKEN', '')}"
                 },
+                **options,
             )
-            answer = response.json()
     except httpx.ConnectError as error:
         raise HTTPException(503, "worker_unavailable") from error
-    except (httpx.HTTPError, ValueError) as error:
+    except httpx.HTTPError as error:
+        raise HTTPException(504, "worker_unknown") from error
+
+
+async def call_worker(operation, body):
+    response = await reach_worker("POST", operation, json=to_jsonable_python(body))
+    try:
+        answer = response.json()
+    except ValueError as error:
         raise HTTPException(504, "worker_unknown") from error
     if response.status_code == 409:
         raise HTTPException(409, answer["error"])
     if response.status_code not in (200, 202):
         raise HTTPException(502, "worker_error")
     return answer
+
+
+async def read_library(path, **params):
+    if not app.state.worker:
+        raise HTTPException(404, "library_disabled")
+    response = await reach_worker("GET", path, params=params)
+    if response.status_code == 404:
+        raise HTTPException(404, "unknown_album")
+    if response.status_code != 200:
+        raise HTTPException(503, "library_unavailable")
+    return response
+
+
+@app.get("/api/library")
+async def browse(
+    q: Annotated[str, Query(max_length=200)] = "",
+    format: Annotated[str, Query(max_length=40)] = "",
+    sort: Literal["added", "artist", "year"] = "added",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+):
+    params = {"q": q, "format": format, "sort": sort, "offset": offset, "limit": limit}
+    if app.state.data["demo"]:
+        return demo.browse(app.state.demo[1].albums, **params)
+    return (await read_library("albums", **params)).json()
+
+
+@app.get("/api/library/{album}")
+async def album(album: PositiveInt):
+    if app.state.data["demo"]:
+        if found := demo.details(app.state.demo[1].albums, album):
+            return found
+        raise HTTPException(404, "unknown_album")
+    return (await read_library(f"albums/{album}")).json()
+
+
+@app.get("/api/library/{album}/art")
+async def album_art(album: PositiveInt):
+    response = await read_library(f"albums/{album}/art")
+    kind = response.headers["content-type"]
+    if kind not in ("image/jpeg", "image/png"):
+        raise HTTPException(502, "worker_error")
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=300",
+    }
+    return Response(response.content, media_type=kind, headers=headers)
 
 
 def demo_request(operation, job, release):

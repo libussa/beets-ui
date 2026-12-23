@@ -177,8 +177,28 @@ li small { font-size:12px }
 .blank { min-height:270px; color:var(--sub); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:30px 24px; padding-bottom:45px }
 .grid .cover { margin-bottom:10px; border-radius:10px }
-.grid button:hover strong { color:var(--accent) }
+.grid button:hover .identity strong { color:var(--accent) }
 .grid small { margin-top:3px; font-size:12px; color:var(--sub) }
+.grid .identity { width:100% }
+.grid .identity strong { color:var(--ink) }
+.albums { overflow:hidden; margin-bottom:45px }
+.albums button { display:grid; grid-template-columns:44px minmax(0,1fr) 60px 90px 120px; gap:16px; align-items:center; width:100%; padding:9px 20px }
+.albums button + button { border-top:1px solid var(--line) }
+.albums button:hover { background:var(--hover) }
+.albums small { text-align:right; font-size:12px }
+.facet { font-size:13px; color:var(--muted) }
+.toolbar select { height:39px; color:var(--ink) }
+.toolbar h1 .total { font-size:13px; letter-spacing:0; vertical-align:middle }
+.layout { display:flex; border:1px solid var(--edge); border-radius:8px; padding:2px }
+.layout .icon[aria-pressed=true] { color:var(--accent); background:var(--raised) }
+.more-albums { margin:0 auto 45px }
+.more-albums.action { display:flex }
+.matches.tracks { padding-bottom:4px }
+.more.facts { padding-top:18px }
+.origin { width:100%; display:flex; align-items:center; gap:8px; color:var(--ink) }
+.origin:hover { text-decoration:underline }
+dd.plain { text-transform:none }
+p.requested[role=status] { display:block; padding:12px 16px }
 dialog { padding:0; color:var(--ink); width:min(475px,94vw); max-height:90dvh }
 dialog::backdrop { background:#090910aa }
 body:has(dialog[open]) { overflow:hidden }
@@ -231,6 +251,11 @@ dialog .sleeve { padding-right:39px }
   .row .badge svg { width:12px }
   .arrow { display:none }
   time { font-size:11px }
+  .albums button { grid-template-columns:44px minmax(0,1fr) auto; gap:12px; padding:9px 13px }
+  .albums .facet { display:none }
+  .albums .identity { grid-row:auto }
+  .toolbar .search { flex:1 1 100% }
+  .toolbar select { flex:1; min-width:0; padding:0 8px }
   .grid { grid-template-columns:1fr 1fr; gap:22px 14px }
   .grid .cover { margin-bottom:5px }
   .activity-filter { padding-inline:13px; gap:8px }

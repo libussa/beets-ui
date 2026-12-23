@@ -13,6 +13,7 @@ import os
 import queue
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID, uuid4
 
 from beets import config, logging, plugins, ui
@@ -30,6 +32,7 @@ from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
+from beetsplug import library
 from beetsplug.inbox import (
     FEED,
     as_is,
@@ -529,9 +532,30 @@ def handler(worker, token):
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
-        def do_POST(self):
+        def allowed(self):
             given = self.headers.get("Authorization", "")
-            if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            return hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
+
+        def do_GET(self):
+            if not self.allowed():
+                return self.reply(401, error="unauthorized")
+            url = urlsplit(self.path)
+            try:
+                answer = library.get(worker.lib, url.path, dict(parse_qsl(url.query)))
+            except (ValueError, TypeError, OverflowError):
+                return self.reply(400, error="invalid_request")
+            except (sqlite3.Error, OSError) as error:
+                log.warning(f"Could not read the library ({type(error).__name__})")
+                return self.reply(503, error="library_unavailable")
+            if not answer:
+                return self.reply(404, error="not_found")
+            if isinstance(answer, dict):
+                return self.reply(200, **answer)
+            data, kind = answer
+            self.send(200, "image/" + kind.replace("jpg", "jpeg"), data)
+
+        def do_POST(self):
+            if not self.allowed():
                 return self.reply(401, error="unauthorized")
             try:
                 size = int(self.headers.get("Content-Length", 0))
@@ -560,9 +584,11 @@ def handler(worker, token):
                 self.reply(409, error=str(error))
 
         def reply(self, status, **body):
-            data = json.dumps(body).encode()
+            self.send(status, "application/json", json.dumps(body).encode())
+
+        def send(self, status, kind, data):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
