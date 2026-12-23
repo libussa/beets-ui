@@ -515,6 +515,22 @@ test('warn when the plugins in Beets have another version', async ({ page }) => 
   await page.screenshot({ path: 'test-results/versions.png' })
 })
 
+test('say when new downloads are not watched', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.health summary').click()
+  await expect(page.locator('.health')).toContainText('New downloadsWatched')
+  const banner = page.getByRole('status').filter({ hasText: 'New downloads are not imported right now.' })
+  await expect(banner).toHaveCount(0)
+  await page.route('**/api/state', async (route) => {
+    const state = await (await route.fetch()).json()
+    const watch = { error: 'missing', folder: '/downloads', at: '2026-07-01T10:00:00Z' }
+    await route.fulfill({ json: { ...state, watch } })
+  })
+  await page.reload()
+  await expect(banner).toContainText('/downloads cannot be found. Is its disk mounted? Last seen on')
+  await page.screenshot({ path: 'test-results/unwatched.png' })
+})
+
 test('pause and resume imports', async ({ page }) => {
   await page.goto('/')
   const banner = page.getByRole('status').filter({ hasText: 'Imports are paused' })

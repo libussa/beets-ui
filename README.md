@@ -95,9 +95,9 @@ The UI and the plugins are released together, so update both at once.
    docker compose up -d
    ```
 
-5. Import an album. Run this from your download client or a folder watcher for
-   each finished download. The lock keeps it from running beside an import of
-   the UI.
+5. Import an album. Run this from your download client for each finished
+   download. The lock keeps it from running beside an import of the UI. To let
+   the worker do this for you, see [Watch for downloads](#watch-for-downloads).
 
    ```bash
    docker compose exec -u abc beets flock /config/import.lock beet import -q "/downloads/ALBUM"
@@ -121,6 +121,17 @@ old plugins stay in the Beets container. The UI warns when the two differ.
 docker compose pull && docker compose up -d --force-recreate
 ```
 
+### Watch for downloads
+
+With `watch: yes` under `worker` in the Beets configuration, the worker imports
+what is new in `downloads`. A strong match goes into the library, and anything
+else waits in the inbox. It also catches up on what landed while it was down.
+
+What is already there when you turn it on is only reported, never imported by
+itself. If the folder is empty at that time, this applies to the first download
+as well. Use one watcher only, so stop any other first, and let your download
+client move finished albums into the folder.
+
 ## Settings
 
 The UI image takes these variables.
@@ -141,6 +152,10 @@ The worker has its settings in the Beets configuration.
 | `lock` | none | An existing file that every automatic import locks. |
 | `downloads` | none | Folders to search for downloads that were never imported. |
 | `missed_minutes` | `60` | How long a download must be still before it counts as missed. |
+| `watch` | `no` | Import what is new in `downloads` by itself. |
+| `settle_seconds` | `30` | How long a new download must be still before that. |
+| `wait_for` | none | A file that lands after the music, such as `origin.yaml`. |
+| `wait_seconds` | `30` | How long to wait for that file before going on without it. |
 | `retry_minutes` | `[10, 60, 360, 1440]` | Waits before a failed lookup is repeated. |
 
 ## Good to know

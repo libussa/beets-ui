@@ -25,10 +25,12 @@ class Worker:
             raise HTTPException(504, "worker_unknown") from error
 
     async def status(self):
-        """Whether it holds new imports back right now, and its version."""
+        """Whether it holds new imports back right now, its version, and how its
+        own watcher does, if it has one."""
         answer = (await self.reach("GET", "pause")).json()
         # The first versions do not say theirs.
-        return answer["held"], answer.get("version", "0.11.0 or older")
+        version = answer.get("version", "0.11.0 or older")
+        return answer["held"], version, answer.get("watch")
 
     async def call(self, operation, body):
         """Send one typed request. The worker decides whether it is still valid."""

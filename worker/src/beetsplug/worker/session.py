@@ -41,6 +41,9 @@ from requests import RequestException
 # What each operation records as the origin of the decision
 DECISIONS = {"accept": "manual", "as-is": "as-is", "retry": None}
 
+# Only the worker itself asks for this one, for a new download.
+WATCH = "watch"
+
 
 class ReviewSession(ImportSession):
     def __init__(self, lib, job):
@@ -50,15 +53,17 @@ class ReviewSession(ImportSession):
         self.reviewed = folders(job)  # Before the observer updates them
         self.joined = False
         self.operation = job["request"]["operation"]
-        self.decision = DECISIONS[self.operation]
+        self.decision = DECISIONS.get(self.operation)
         self.release = job["request"]["release"]
         self.provider = job["request"].get("provider")
         if self.operation == "accept":
             self.agreed = shown(reviewed(job, self.release, self.provider))
         self.existing = job["request"].get("existing")
         # Beets reads the tags after this. Nobody will look at an automatic import.
-        automatic = job["auto_import"] and job["retries"]
-        self.found = content(self.folders) if automatic else None
+        self.automatic = job["auto_import"] and (
+            self.operation == WATCH or job["retries"]
+        )
+        self.found = content(self.folders) if self.automatic else None
         self.reason = None
         self.broken = None  # The album to compare this download with
         self.imported = None
@@ -66,7 +71,7 @@ class ReviewSession(ImportSession):
     def choose_match(self, task):
         if os.fsdecode(task.paths[0]) != self.job["source"]:
             return Action.SKIP  # Another album in a subdirectory
-        if self.operation == "retry":
+        if self.operation in ("retry", WATCH):
             # Even a strong match waits for the user, unless the watcher would
             # have imported it had the provider answered.
             if self.release:
@@ -87,8 +92,7 @@ class ReviewSession(ImportSession):
                 strong = task.rec == Recommendation.strong
                 self.reason = "strong_match" if strong else "weak"
                 best = task.candidates[0]
-                unattended = self.job["auto_import"] and self.job["retries"]
-                if strong and unattended and release_id(best.info):
+                if strong and self.automatic and release_id(best.info):
                     if not self.found or content(self.folders) != self.found:
                         self.reason = "source_changed"
                         return Action.SKIP

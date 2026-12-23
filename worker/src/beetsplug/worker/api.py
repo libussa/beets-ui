@@ -120,7 +120,9 @@ def handler(worker, token):
                 elif url.path.startswith("/refresh/"):
                     answer = refresh.read(int(url.path.removeprefix("/refresh/")))
                 elif url.path == "/pause":
+                    watcher = worker.watcher
                     answer = {"held": bool(worker.held), "version": VERSION}
+                    answer["watch"] = watcher and watcher.state()
                 elif url.path == "/scan":
                     answer = worker.scan.read()
                 else:

@@ -128,6 +128,8 @@ export type State = {
   // Whether it holds the watcher back. Null when that is not known
   importer: 'held' | 'free' | 'down' | null
   version: string
+  // The worker's own watcher. Null when it has none, or that is not known
+  watch: { error: null | 'empty' | 'missing' | 'failed' | 'stalled'; folder?: string | null; at?: string | null } | null
   plugins: string | null // The version in Beets. Null when that is not known
   jobs: Job[]
   albums: Album[]

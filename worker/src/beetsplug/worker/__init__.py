@@ -15,6 +15,7 @@ from beets import plugins, ui
 from beetsplug.worker.api import handler
 from beetsplug.worker.service import Worker
 from beetsplug.worker.session import ReviewSession, run
+from beetsplug.worker.watching import Watcher, forget
 
 
 class WorkerPlugin(plugins.BeetsPlugin):
@@ -30,6 +31,12 @@ class WorkerPlugin(plugins.BeetsPlugin):
                 # Where to look for downloads that were never imported
                 "downloads": [],
                 "missed_minutes": 60,
+                # Import what is new there. Only one watcher may do that.
+                "watch": False,
+                "settle_seconds": 30,
+                # A file that lands after the music, and how long to wait for it
+                "wait_for": "",
+                "wait_seconds": 30,
             }
         )
         self.register_listener("import_task_created", self.created)
@@ -73,12 +80,26 @@ class WorkerPlugin(plugins.BeetsPlugin):
         if age <= 0:
             raise ui.UserError("Set worker.missed_minutes above 0")
         delays = self.config["retry_minutes"].get(list)
+        settle = self.config["settle_seconds"].as_number()
+        if settle <= 0:
+            raise ui.UserError("Set worker.settle_seconds above 0")
+        watch = self.config["watch"].get(bool)
+        if watch and not downloads:
+            raise ui.UserError("Name the folders to watch in worker.downloads")
         worker = Worker(lib, lock, delays, downloads, age)
+        if watch:
+            awaited = self.config["wait_for"].as_str()
+            wait = self.config["wait_seconds"].as_number()
+            worker.watcher = Watcher(worker, settle, awaited, wait)
+        else:
+            forget()
         address = (self.config["host"].as_str(), self.config["port"].get(int))
         with ThreadingHTTPServer(address, handler(worker, token)) as server:
             signal.signal(signal.SIGTERM, worker.stop)
             signal.signal(signal.SIGINT, worker.stop)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             threading.Thread(target=worker.watch, daemon=True).start()
+            if watch:
+                threading.Thread(target=worker.watcher.run, daemon=True).start()
             worker.work()
             server.shutdown()

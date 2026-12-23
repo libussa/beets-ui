@@ -215,11 +215,27 @@ Imports can be paused, which makes the watcher wait on its own lock. Ignored
 albums can be brought back together. There is no trash, by choice, so a
 deleted or replaced album cannot be brought back.
 
-Postponed: moving watching into the worker. The script works, pausing goes
-through its lock, and missed downloads are reported. The gain would be to
-import those by themselves. Look again once the worker has run live for a
-while, and only with proven parity in settle time, origin timeout and
-locking. Use a single active watcher.
+Moving watching into the worker was postponed here. See v0.13.
+
+### v0.13 — Watch for downloads
+
+**Built**, off by default, and not yet used on the live server. The worker can
+import new downloads by itself, so it needs no watcher on the host and catches
+up on what landed while it was down. These rules hold:
+
+- What is there when it is first turned on is only reported. That list never
+  comes from an empty or missing folder, and is not taken again when a disk
+  returns.
+- An import of a new download is an operation of its own. Only failed lookups
+  can lead to an automatic retry, as before.
+- Known, ignored and deferred downloads, and those whose album was deleted, are
+  not imported again.
+- The shared lock stays, for imports by hand. Use a single active watcher.
+
+Left to do: switch the live server over, and keep its systemd service installed
+but stopped until a few real downloads went through. The old script waited 2
+seconds, and up to 30 for `origin.yaml`. It also imported loose files, which
+the worker ignores.
 
 ### v1.0 — Maintain one library
 

@@ -247,6 +247,44 @@ long is reported too, until it continues.
 An import can be matched again once its album is deleted. The UI offers this
 for albums deleted there, for example to choose another release.
 
+## Watch for new downloads
+
+`watch: yes` makes the worker import what is new in `downloads`, so no other
+watcher is needed. Run only one. It is off by default.
+
+```yaml
+worker:
+  downloads: [/downloads]
+  watch: yes
+  settle_seconds: 30
+  wait_for: origin.yaml
+  wait_seconds: 30
+```
+
+The `watching` module looks every ten seconds, as events do not reach a
+container from every kind of disk.
+
+- **New** — The first look keeps the folders that are there in `watched`, in
+  the feed. These are only reported as missed downloads. Any other album
+  without a report or a place in Beets' history is new. File times play no
+  part. Files put back under an old folder name are not new.
+- **Missing disk** — The list is never taken from an empty folder and never
+  taken again, so a disk that comes back is not a folder full of new albums.
+  An error shows in the UI meanwhile. Turning `watch` off removes the list. Do
+  that before you mount another folder in the same place.
+- **Settled** — The names, sizes and times of its files must stay the same
+  for `settle_seconds`. It then shows as `waiting`, also during a pause. A
+  client that stops halfway for longer than that looks finished, so let it
+  download elsewhere and move the album in.
+- **Import** — One is queued at a time, under the same lock and with the same
+  checks as an automatic retry. A strong match is imported. A weak one, a
+  duplicate or a changed source waits for the user, whatever `quiet_fallback`
+  and `duplicate_action` say. A failed or interrupted lookup is retried.
+- **Discs** — One that lands after the rest of its album was reported waits
+  for the user as a missed download.
+
+Loose files in the download folder itself are ignored, as are links.
+
 ## Keep or replace a duplicate
 
 Importing a reported duplicate needs an answer about the album already in

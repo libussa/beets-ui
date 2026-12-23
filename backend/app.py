@@ -48,6 +48,7 @@ async def lifespan(app):
         app.state.decisions = app.state.worker.decisions
         app.state.decide = partial(remember, app.state.decisions)
         app.state.importer, app.state.plugins = "held", VERSION
+        app.state.watch = {"error": None}
         app.state.art = None
         yield
         return
@@ -100,19 +101,21 @@ async def lifespan(app):
         # The feed only says that a pause was asked for, not that it holds.
         while not shutdown.is_set():
             try:
-                held, plugins = await app.state.worker.status()
+                held, plugins, watch = await app.state.worker.status()
                 importer = "held" if held else "free"
             except HTTPException, ValueError, KeyError:
-                importer, plugins = "down", None
-            if (importer, plugins) != (app.state.importer, app.state.plugins):
-                app.state.importer, app.state.plugins = importer, plugins
+                importer, plugins, watch = "down", None, None
+            now = importer, plugins, watch
+            if now != (app.state.importer, app.state.plugins, app.state.watch):
+                app.state.importer, app.state.plugins, app.state.watch = now
                 app.state.revision += 1
             await rest()
 
     store.poll()
     app.state.data = store.data
     app.state.revision = 1
-    app.state.importer = app.state.plugins = None  # Not known yet, or no worker
+    # Not known yet, or no worker
+    app.state.importer = app.state.plugins = app.state.watch = None
     tasks = [asyncio.create_task(refresh())]
     if app.state.worker:
         tasks += [asyncio.create_task(hold()), asyncio.create_task(ping())]
@@ -137,6 +140,7 @@ async def read_state():
         "importer": app.state.importer,
         "version": VERSION,
         "plugins": app.state.plugins,
+        "watch": app.state.watch,
     }
 
 

@@ -42,8 +42,10 @@ What each part of the UI does, and what it does to your files. See the
   still import the album if it sees the folder again.
 - **Activity** retains earlier attempts and successful imports. Filter by
   status or press `/` to search. Open the header indicator for feed errors
-  and the last observed import and snapshot times. A connected browser
-  cannot establish whether the watcher is running.
+  and the last observed import and snapshot times. With
+  `watch` turned on in the worker, it also says whether new downloads are
+  watched, and a notice shows when they are not. The UI cannot tell whether
+  a watcher of your own is running.
 - **Library** shows every album, newest first, as covers in one of three
   sizes or as a list. The browser remembers the choice. Search by artist,
   album, year or track, and filter by format. Open an album for its tracks,

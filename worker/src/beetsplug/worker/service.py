@@ -34,7 +34,7 @@ from beetsplug.worker.jobs import (
     unattended,
 )
 from beetsplug.worker.scan import Scan
-from beetsplug.worker.session import DECISIONS
+from beetsplug.worker.session import DECISIONS, WATCH
 
 log = logging.getLogger("beets")
 PAUSE = FEED / "paused"  # Exists while imports are paused, also across restarts
@@ -60,6 +60,7 @@ class Worker:
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
         self.scan = Scan(lib, age)
+        self.watcher = None  # Set when the worker also takes new downloads
         self.interrupted = [
             job["id"]
             for job in attempts()
@@ -142,6 +143,28 @@ class Worker:
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
+
+    def busy(self):
+        """Whether a new download has to wait before it is queued."""
+        return PAUSE.exists() or not self.queue.empty()
+
+    def begin(self, job):
+        """Queue the first import of a new download. A strong match is imported,
+        and anything else waits for the user."""
+        with self.deciding:
+            if PAUSE.exists():
+                return
+            others = [other for other in attempts() if other["id"] != job["id"]]
+            job["request"] = {
+                "job": None,
+                "operation": WATCH,
+                "release": None,
+                "provider": None,
+            }
+            automatic = unattended(job, others)
+            job |= {"duplicates": [], "retries": 0, "auto_import": automatic}
+            emit(job, "queued", decision=None, release_id=None, provider=None)
+            self.queue.put(job["id"])
 
     def delete(self, album, revision):
         with self.deciding:
@@ -438,20 +461,25 @@ class Worker:
                 else:
                     emit(job, "failed", "outcome_unknown")
 
+    def known(self):
+        """Every folder that was reported, or that Beets recorded as done."""
+        reported = {f for job in [*attempts(), *skips()] for f in covers(job)}
+        return reported | missed.imported()
+
     def look(self):
         """Report downloads that neither the watcher nor the user brought in."""
-
-        def known():
-            reported = {f for job in [*attempts(), *skips()] for f in covers(job)}
-            return reported | missed.imported()
-
-        found = list(missed.find(self.downloads, known(), self.age))
+        known = self.known()
+        found = [
+            (folders, audio)
+            for folders, audio in missed.find(self.downloads, known, self.age)
+            if not self.watcher or not self.watcher.takes(folders, known)
+        ]
         if not found:
             return
         albums = list(self.lib.albums())
         reports = [missed.describe(albums, *download) for download in found]
         with self.idle():  # An import that is running may have one of these.
-            taken = known()
+            taken = self.known()
             for job, download in zip(reports, found, strict=True):
                 if job and not missed.reported(*download, taken):
                     missed.report(job)

@@ -34,6 +34,18 @@ function Health({ data, connected, failed }: ReturnType<typeof useFeed>) {
           <dd>{health?.last_event ? timestamp(health.last_event) : 'None yet'}</dd>
           <dt>Library snapshot</dt>
           <dd>{health?.last_snapshot ? timestamp(health.last_snapshot) : 'None yet'}</dd>
+          {data?.watch && (
+            <>
+              <dt>New downloads</dt>
+              <dd>
+                {!data.watch.error
+                  ? 'Watched'
+                  : data.watch.error === 'empty'
+                    ? 'Watched once the folder has something in it'
+                    : 'Not watched right now'}
+              </dd>
+            </>
+          )}
           <dt>Feed errors</dt>
           <dd>{health?.errors ?? 'Unknown'}</dd>
         </dl>
@@ -82,9 +94,15 @@ export function Header({ page, feed }: { page: Page; feed: ReturnType<typeof use
   )
 }
 
+const unwatched = {
+  missing: 'cannot be found. Is its disk mounted?',
+  failed: 'could not be read. The log of Beets says more.',
+  stalled: 'did not answer for some time.',
+}
+
 /** What keeps imports from running, or from being held back as asked. */
 export function Notices({ data }: { data: State }) {
-  const { paused, importer } = data
+  const { paused, importer, watch } = data
   const down = importer === 'down'
   return (
     <>
@@ -115,6 +133,15 @@ export function Notices({ data }: { data: State }) {
             )}
           </span>
           {data.actions && paused && !down && <Pause paused />}
+        </div>
+      )}
+      {watch?.error && watch.error !== 'empty' && (
+        <div className="paused wrap" role="status">
+          <span>
+            <strong>New downloads are not imported right now.</strong> {watch.folder || 'The download folder'}{' '}
+            {unwatched[watch.error]} {watch.at && `Last seen on ${timestamp(watch.at)}. `}
+            Nothing is lost, as the worker catches up afterwards.
+          </span>
         </div>
       )}
       {data.plugins && data.plugins !== data.version && (

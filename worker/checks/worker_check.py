@@ -66,6 +66,10 @@ parts = {
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
     "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
     "pause": ["Good", "Later"],
+    "watch": [
+        *("Old", "New", "Named", "Weak", "Down", "Grows", "Later", "Killed", "Paused"),
+        *("Disc CD1", "Disc CD2", "Off"),
+    ],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
 part = sys.argv[1]
@@ -326,12 +330,22 @@ if part == "pause":
     with (config / "config.yaml").open("a") as settings:
         settings.write("  retry_minutes: [0.15]\n")
         settings.write("  downloads: [/downloads]\n  missed_minutes: 0.05\n")
+if part == "watch":
+    releases |= {ids[name]: release(name) for name in names if name != "Weak"}
+    catalog["search"]["Down"] = "error"
+    # A link, so that the disk can go and come back.
+    (config / "empty").mkdir()
+    (config / "in").symlink_to("/config/empty")
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("  downloads: [/config/in]\n  missed_minutes: 0.05\n")
+        settings.write("  retry_minutes: [0.05]\n  watch: yes\n  settle_seconds: 1\n")
+        settings.write("  wait_for: origin.yaml\n  wait_seconds: 5\n")
 if part == "as_is":
     catalog["search"] |= {"Unknown": [], "Offline": "error", "Edited": "error"}
     settings = (config / "config.yaml").read_text()
     (config / "config.yaml").write_text(settings.replace("crash", "crash rewrite"))
 save()
-for name in names[:1] if part == "missed" else names:
+for name in {"missed": names[:1], "watch": []}.get(part, names):
     source(name)
 if part == "as_is":
     for path in Path("/downloads/Same").glob("*.flac"):
@@ -394,12 +408,15 @@ if part == "layouts":
 downloads = file_hashes(Path("/downloads"))
 if part in ("retries", "discs", "layouts"):
     subprocess.run(["beet", "import", "-q", "/downloads"], check=True)
-else:
+elif part != "watch":
     subprocess.run(
         ["beet", "import", "-q", *map(str, sorted(Path("/downloads").iterdir()))],
         check=True,
     )
     assert all(jobs(p.name)[-1]["content"] for p in Path("/downloads").iterdir())
+else:
+    subprocess.run(["beet", "stats"], check=True)
+    feed.mkdir()
 assert albums() == 0
 
 # No lock file or no token: refuse to start.
@@ -1775,7 +1792,8 @@ def pausing():
         time.sleep(1)
         assert get("pause")[1]["held"] is False
     becomes(False)
-    assert get("pause")[1] == {"held": True, "version": version("beets-ui-worker")}
+    answer = {"held": True, "version": version("beets-ui-worker"), "watch": None}
+    assert get("pause")[1] == answer
 
     # Requests still run. Retries, and reports of what waits for the watcher, do not.
     assert accept("Good")[0] == "imported" and not free()
@@ -2002,6 +2020,134 @@ def retries():
     assert retry(old["Skipped"])[1] == "weak" and accept("Skipped")[0] == "imported"
 
 
+def watching():
+    global worker, downloads
+
+    def state():
+        return get("pause")[1]["watch"]
+
+    def until(check):
+        deadline = time.monotonic() + 20
+        while not (found := check()):
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        return found
+
+    def last(name):
+        """The attempt that a download ended with, or None while it is under way."""
+        job = (jobs(name) or [None])[-1]
+        final = ("needs_review", "duplicate", "failed", "imported")
+        return job and job["history"][-1]["status"] in final and job
+
+    def result(name):
+        job = until(lambda: last(name))
+        return job["history"][-1]["status"], job["history"][-1]["reason"], job
+
+    root, link = Path("/downloads"), config / "in"
+
+    def mount(folder):
+        link.unlink(missing_ok=True)
+        if folder:
+            link.symlink_to(folder)
+
+    # An empty folder can be a disk that is not mounted, so nothing counts as old.
+    source("Old")
+    source("Disc CD1")
+    assert until(state) == {"error": "empty", "folder": str(link)}
+    assert not (feed / "watched").exists()
+    # What is there first is only reported, also once its disk was gone for a while.
+    mount(root)
+    until(lambda: state() == {"error": None})
+    mount(None)
+    assert until(lambda: state()["error"] == "missing" and state())["at"]
+    mount(config / "empty")
+    until(lambda: state() == {"error": None})
+    time.sleep(2)
+    mount(root)
+    # So is a new disc of such an album.
+    for name in ("Old", "Disc CD1"):
+        assert result(name)[:2] == ("needs_review", "missed"), name
+    source("Disc CD2")
+    disc = until(lambda: len(jobs("Disc CD1")) == 2 and last("Disc CD1"))
+    assert disc["history"][-1]["reason"] == "missed" and len(disc["covers"]) == 2
+
+    # A new one is imported, however old its files are. It waits for one more file.
+    source("New")
+    for path in (root / "New").iterdir():
+        os.utime(path, (1, 1))
+    source("Named")
+    (root / "Named/origin.yaml").write_text("Artist: Artist")
+
+    def waited(job):
+        steps = [step["status"] for step in job["history"]]
+        assert steps == ["waiting", "queued", "matching", "importing", "imported"]
+        at = [datetime.fromisoformat(step["at"]) for step in job["history"]]
+        return (at[1] - at[0]).total_seconds()
+
+    status, _, job = result("New")
+    assert status == "imported" and job["decision"] == "automatic"
+    assert waited(job) >= 5 and waited(result("Named")[2]) < 4
+    new = job
+
+    # Anything but a strong match waits. A failed lookup is repeated.
+    for name in ("Weak", "Down"):
+        source(name)
+    assert result("Weak")[:2] == ("needs_review", "weak")
+    until(lambda: last("Down"))
+    catalog["search"]["Down"] = [ids["Down"]]
+    save()
+    until(lambda: len(jobs("Down")) == 2 and last("Down"))
+    assert result("Down")[2]["decision"] == "automatic"
+
+    source("Grows")
+    for _ in range(8):
+        with (root / "Grows/log.txt").open("a") as log:
+            log.write("more")
+        os.utime(root / "Grows/log.txt", (1, 1))
+        time.sleep(0.4)
+        assert not jobs("Grows")
+    assert result("Grows")[0] == "imported"
+
+    # Shown during a pause, and imported after it.
+    assert post("x", None, operation="pause", paused=True) == (202, None)
+    source("Paused")
+    until(lambda: jobs("Paused"))
+    time.sleep(7)
+    assert [s["status"] for s in jobs("Paused")[-1]["history"]] == ["waiting"]
+    assert post("x", None, operation="pause", paused=False) == (202, None)
+    assert result("Paused")[0] == "imported"
+
+    # One that landed while the worker was down, and one whose import died with it.
+    # What was deleted since does not come back.
+    assert deleted(delete(new["album_id"])[1])[0] == "deleted"
+    count = albums()
+    plan.write_text("start both")
+    source("Killed")
+    assert worker.wait(20) == -signal.SIGKILL
+    source("Later")
+    worker = start()
+    assert result("Later")[0] == "imported"
+    until(lambda: len(jobs("Killed")) == 2 and last("Killed"))
+    assert result("Killed")[0] == "imported" and albums() == count + 2
+    assert [len(jobs(name)) for name in ("Old", "New", "Weak")] == [1, 1, 1]
+
+    # Turned off, it forgets what it knew. The next start begins anew.
+    worker.send_signal(signal.SIGTERM)
+    assert worker.wait(20) == 0
+    text = (config / "config.yaml").read_text()
+    (config / "config.yaml").write_text(text.replace("watch: yes", "watch: no"))
+    worker = start()
+    assert state() is None and not (feed / "watched").exists()
+    source("Off")
+    assert result("Off")[:2] == ("needs_review", "missed")
+    downloads = {
+        path: value
+        for path, value in file_hashes(root).items()
+        if path.name != "log.txt" or path.parent.name == "Grows"
+    }
+    assert {path.parent.name for path in downloads} == {*names}
+
+
 plan = config / "crash"
 worker = start()
 {
@@ -2024,6 +2170,7 @@ worker = start()
     "replace": replacing,
     "missed": missing,
     "pause": pausing,
+    "watch": watching,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

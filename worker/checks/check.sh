@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 PARTS=(package inbox requests changes crashes restarts plugins providers retries as_is automatic
-    discs layouts library scan repair refresh delete replace missed pause)
+    discs layouts library scan repair refresh delete replace missed pause watch)
 if (($#)); then PARTS=("$@"); fi
 IMAGE=$(sed -n 's/^FROM //p' worker/checks/Dockerfile)
 mkdir -p .bench

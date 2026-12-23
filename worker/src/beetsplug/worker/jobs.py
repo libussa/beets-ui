@@ -155,15 +155,20 @@ def skips():
 def lookup_failed(job):
     """A failed import the user confirmed does not count. It keeps its review."""
     reason = job["history"][-1]["reason"]
+    operation = job.get("request", {}).get("operation", "retry")
     return (
         # A restart must not end the automatic retries early.
-        (reason == "provider_failure" or reason == "interrupted" and job.get("retries"))
-        and job.get("request", {}).get("operation", "retry") == "retry"
+        (
+            reason == "provider_failure"
+            or reason == "interrupted"
+            and (job.get("retries") or operation == "watch")
+        )
+        and operation in ("retry", "watch")
     )
 
 
 def unattended(job, jobs):
-    """Whether only failed lookups kept the watcher from deciding on this album.
+    """Whether nothing but failed lookups came before a decision on this album.
     Once the user has had a review of it, or asked for a release, they decide."""
     return not job.get("recovers") and all(
         lookup_failed(other)
