@@ -1,7 +1,7 @@
 import { ChevronRight, ExternalLink } from 'lucide-react'
 import { type Candidate, duration, type Job, type Tags, type Track } from './data'
 
-const fields: [keyof Tags, string, string][] = [
+export const fields: [keyof Tags, string, string][] = [
   ['artist', 'Artist', 'artist'],
   ['title', 'Album', 'album'],
   ['year', 'Year', 'year'],

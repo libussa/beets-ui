@@ -9,7 +9,6 @@ import {
   Disc3,
   ExternalLink,
   FileMusic,
-  Files,
   Info,
   ListMusic,
   LoaderCircle,
@@ -20,6 +19,7 @@ import { Accept, AsIs, Decide, Retry } from './Accept'
 import { Comparison, differences, SearchLinks } from './Compare'
 import { Outcome } from './Delete'
 import { Duplicates } from './Duplicate'
+import { Provenance } from './Provenance'
 import { type Album, attention, type Candidate, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
 
 const icons = {
@@ -280,28 +280,7 @@ export function JobDetails({
           Source details
           <ChevronRight size={16} />
         </summary>
-        <div className="facts">
-          {(job.folders.length ? job.folders : [job.source]).map((folder) => (
-            <p key={folder}>
-              <Files size={15} />
-              {folder}
-            </p>
-          ))}
-          <dl>
-            <dt>Origin file</dt>
-            <dd>{job.origin === null ? 'Unknown' : job.origin ? 'Present' : 'Missing'}</dd>
-            <dt>Recommendation</dt>
-            <dd>{job.recommendation || 'Unknown'}</dd>
-            {job.decision && (
-              <>
-                <dt>Decision</dt>
-                <dd>{job.decision}</dd>
-              </>
-            )}
-            <dt>Last update</dt>
-            <dd>{timestamp(job.updated)}</dd>
-          </dl>
-        </div>
+        <Provenance job={job} />
       </details>
       <details className="more">
         <summary>

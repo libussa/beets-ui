@@ -194,6 +194,7 @@ def demo():
                 history=history,
                 origin=reason != "missing_origin",
                 decision="automatic" if len(history) > 1 else None,
+                downloaded=at - timedelta(minutes=6),
                 **extra,
             )
         )
@@ -329,7 +330,27 @@ def demo():
             "imported",
             recommendation="strong",
             album_id=album.id,
-            candidates=[match(i, 0.045, ["tracks"])],
+            release_id=str(UUID(int=i)),
+            tags=Tags(artist=album.artist, title=album.title.upper(), media="CD"),
+            stored=Tags(
+                artist=album.artist,
+                title=album.title,
+                year=album.year,
+                country="FR",
+                label="Sample Editions",
+                catalog=f"SE-{album.id:03}",
+                media="CD",
+            ),
+            candidates=[
+                match(
+                    i,
+                    0.045,
+                    ["tracks"],
+                    provider="MusicBrainz",
+                    release_id=str(UUID(int=i)),
+                    **tracks(album.tracks, album.tracks, changed=[2]),
+                )
+            ],
         )
     for i, status in enumerate(
         ("matching", "queued", "waiting", "importing", "needs_review"), 1

@@ -212,6 +212,11 @@ def start():
     raise AssertionError("Worker did not start")
 
 
+def reviewed_title(job):
+    matches = {match["release_id"]: match for match in job["candidates"]}
+    return matches[job["release_id"]]["title"]
+
+
 def albums():
     rows, _ = snapshot(config / "test.db")
     return sum(row.startswith('INSERT INTO "albums"') for row in rows)
@@ -349,6 +354,7 @@ def requests():
         assert jobs("Good")[-1]["history"][-1]["status"] == "queued" and albums() == 0
     status, _, job = outcome(attempt)
     assert status == "imported" and job["album_id"] and job["decision"] == "manual"
+    assert job["stored"]["title"] == reviewed_title(job)
     assert post(good, ids["Good"]) == (202, attempt) and albums() == 1
     assert post(attempt, ids["Good"]) == (409, "not_reviewable")
     tags = [FLAC(path) for path in Path("/music").rglob("*.flac")]
@@ -421,6 +427,7 @@ def crashes():
     plan.write_text("files")
     status, reason, job = accept("KillDone")
     assert (status, reason) == ("imported", "recovered") and job["album_id"]
+    assert job["stored"]["title"] == reviewed_title(job)
 
 
 def restarts():

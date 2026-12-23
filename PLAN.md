@@ -254,7 +254,9 @@ maintenance scans read-only until the user chooses an action.
 - **Listening backlog** — Show recent additions with Keep, Delete and Decide
   later. Reuse normal delete confirmation. Optionally use scrobbling history
   to distinguish unplayed albums from those already heard.
-- **Import provenance** — Show source directory, available download and import
+- **Import provenance** — **Done on the bench** for imports from now on, with
+  album tags before and after. Track titles come from the chosen release,
+  not from the files after the import. Show source directory, available download and import
   dates, original tags, selected release, automatic or manual decision and
   before/after metadata. Collect the evidence from v0.1 onward. Label missing
   historical information as unknown.

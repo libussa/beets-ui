@@ -79,10 +79,13 @@ export type Job = Metadata &
     id: string
     source: string
     folders: string[]
+    started: string | null
     updated: string | null
+    downloaded: string | null
     origin: boolean | null
     tags: Tags | null
     origin_tags: Tags | null
+    stored: Tags | null
     recommendation: string | null
     candidates: Candidate[]
     album_id: number | null

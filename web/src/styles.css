@@ -125,21 +125,25 @@ h3 { font-size:15px; gap:8px; letter-spacing:-.022em }
 .score { white-space:nowrap; font-weight:580; color:var(--ink); font-variant-numeric:tabular-nums; font-size:14px }
 .match-data { padding-bottom:15px; line-height:1.8 }
 .match-data p:empty { display:none }
-.match-data table { table-layout:fixed; width:100%; margin:10px 0; border-collapse:collapse; line-height:1.4 }
+:is(.match-data,.facts) table { table-layout:fixed; width:100%; margin:10px 0; border-collapse:collapse; line-height:1.4 }
 caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-.match-data :is(th,td) { padding:5px 8px 5px 0; text-align:left; vertical-align:top; font-weight:400 }
-.match-data thead td { width:76px }
-.match-data thead th { color:var(--sub) }
-.match-data tbody th { white-space:nowrap }
-.match-data tbody tr { border-top:1px solid var(--line) }
-.match-data tbody td { color:var(--ink) }
-.match-data .differs :is(th,td:last-child),.match-data .differs small { color:var(--gold) }
+:is(.match-data,.facts) :is(th,td) { padding:5px 8px 5px 0; text-align:left; vertical-align:top; font-weight:400 }
+:is(.match-data,.facts) thead td { width:76px }
+:is(.match-data,.facts) thead th { color:var(--sub) }
+:is(.match-data,.facts) tbody th { white-space:nowrap }
+:is(.match-data,.facts) tbody tr { border-top:1px solid var(--line) }
+:is(.match-data,.facts) tbody td { color:var(--ink) }
+.differs :is(th,td:last-child),.match-data .differs small { color:var(--gold) }
 .match .tracks summary { padding:7px 0; gap:6px; color:var(--ink) }
 .match .tracks[open] summary > svg { transform:rotate(90deg) }
 .match-data small { font-size:12px }
 .edition .differences { color:var(--gold); line-height:1.45; overflow-wrap:anywhere }
 .edition .chosen { color:var(--good) }
 .match-data pre { max-height:300px; overflow:auto; margin:0 0 8px; padding:10px; border-radius:7px; background:var(--bg); font-size:11px; line-height:1.5 }
+.provenance { font-size:12px; line-height:1.5; overflow-wrap:anywhere }
+.provenance table { margin:16px 0 10px }
+.provenance ul { margin:6px 0 0; padding-left:18px }
+.provenance li { display:list-item; padding:1px 0 }
 .tracks ol { padding:0 0 8px }
 .tracks li { display:grid; grid-template-columns:minmax(22px,auto) minmax(0,1fr) auto; gap:9px; padding:5px 0; font-size:12px; line-height:1.4; font-variant-numeric:tabular-nums }
 .tracks li strong { display:block; font-size:12px }
@@ -167,8 +171,8 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .more[open] summary svg:last-child { transform:rotate(90deg) }
 .match[open] > summary > svg { transform:rotate(180deg) }
 .facts,ol { padding:0 var(--pad) 20px; font-size:13px; color:var(--muted) }
-.facts p { display:flex; align-items:baseline; gap:9px; padding:10px; border-radius:7px; background:var(--bg); font-size:12px }
-.facts p svg { transform:translateY(3px) }
+.facts .folder,.more.facts p { display:flex; align-items:baseline; gap:9px; padding:10px; border-radius:7px; background:var(--bg); font-size:12px }
+.facts p > svg { transform:translateY(3px) }
 dl { display:grid; grid-template-columns:auto 1fr; gap:8px; margin-top:16px }
 dt { color:var(--muted) }
 dd { text-align:right; color:var(--ink); text-transform:capitalize }

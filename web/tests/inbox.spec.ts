@@ -102,6 +102,19 @@ test('browse, search and open an album, then follow it to its import', async ({ 
   await expect(album).toContainText('no longer in the library')
 })
 
+test('an album shows what its import changed', async ({ page }) => {
+  await page.goto('/#library/692')
+  const album = page.getByRole('dialog')
+  await album.getByText('Where it came from').click()
+  await expect(album).toContainText('/downloads/Rosa Echo - Overland')
+  await expect(album.getByText('DecisionAutomatic')).toBeVisible()
+  await expect(album.getByRole('row', { name: 'Album OVERLAND Overland' })).toHaveClass('differs')
+  await expect(album.getByRole('row', { name: 'Media CD CD' })).not.toHaveClass('differs')
+  await expect(album).toContainText('Contour → Contour (Extended Version)')
+  await page.goto('/#library/487')
+  await expect(album).toContainText('original tags and decision are unknown')
+})
+
 test('covers start small, and the chosen size is remembered', async ({ page }) => {
   await page.goto('/#library')
   const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width

@@ -143,6 +143,9 @@ class Job(Metadata):
     origin: bool | None = None
     tags: Tags | None = None
     origin_tags: Tags | None = None
+    # The tags an import left in the library. Unknown in older reports.
+    stored: Tags | None = None
+    downloaded: AwareDatetime | None = None
     recommendation: str | None = None
     candidates: list[Candidate] = []
     release_id: str | None = None

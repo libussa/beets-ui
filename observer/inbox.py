@@ -98,6 +98,28 @@ def edition(info):
     }
 
 
+def stored(album):
+    """The same fields of an album in the library, as an import left them."""
+    media = sorted({item.media for item in album.items() if item.media})
+    return {
+        "artist": album.albumartist or None,
+        "title": album.album or None,
+        "year": album.year or None,
+        "country": album.country or None,
+        "label": album.label or None,
+        "catalog": album.catalognum or None,
+        "media": ", ".join(media) or None,
+        "edition": album.albumdisambig or None,
+    }
+
+
+def written(items):
+    """When the last audio file was written, usually the end of the download."""
+    files = [item.filepath for item in items if item.filepath.is_file()]
+    newest = max((path.stat().st_mtime for path in files), default=None)
+    return newest and datetime.fromtimestamp(newest, UTC).isoformat()
+
+
 def origin_tags(folder):
     try:
         # Keep scalars as written. Typed loading turns catalog number 0042 into 34
@@ -235,6 +257,7 @@ def source_data(folders, items):
         # Beets sees a single disc if given only that folder.
         whole=set(folders) == set(discs(folders[0])),
         fingerprint=fingerprint(folders, items),
+        downloaded=written(items),
         origin=bool(origin),
         artwork=cover(art),
         tags=edition(get_most_common_tags(items)),
@@ -443,12 +466,14 @@ class InboxPlugin(plugins.BeetsPlugin):
                 if "request" in job:
                     # The worker checks the files before calling this imported.
                     job["receipt"] = album.id
+                    job["stored"] = stored(album)
                     publish(job["id"] + ".json", job)
                     break
                 emit(
                     job,
                     "imported",
                     album_id=album.id,
+                    stored=stored(album),
                     release_id=album.mb_albumid or None,
                 )
                 break

@@ -88,6 +88,7 @@ class VinylPlugin(MetadataSourcePlugin):
 """)
 for name in ("Weak", "Exact", "Absent", "Outage", "Partial", "Silent"):
     source(name)
+os.utime("/downloads/Exact/1.flac", (0, 2_000_000_000))
 # Three files. One candidate has two tracks, the other has three.
 shutil.copy("/downloads/Weak/2.flac", "/downloads/Weak/3.flac")
 Path("/downloads/Weak/origin.yaml").write_text(
@@ -169,6 +170,10 @@ assert jobs["Silent"]["history"][-1]["reason"] == "empty_results"
 assert jobs["Duplicate"]["duplicates"] == [album["id"]]
 assert jobs["Duplicate"]["history"][-1]["status"] == "duplicate"
 assert jobs["Exact"]["album_id"] == album["id"]
+assert jobs["Exact"]["downloaded"] == "2033-05-18T03:33:20+00:00"
+assert jobs["Exact"]["stored"].keys() == jobs["Exact"]["tags"].keys()
+assert jobs["Exact"]["stored"]["title"] == match["title"] == album["title"]
+assert "stored" not in jobs["Weak"] and "stored" not in jobs["Duplicate"]
 assert [
     name for name, job in jobs.items() if job["history"][-1]["status"] == "imported"
 ] == ["Exact"]

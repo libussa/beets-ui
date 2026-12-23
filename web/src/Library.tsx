@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, ChevronRight, Files, Grid2X2, List, Search, X } from 'lucide-react'
+import { AlertCircle, ChevronRight, FileMusic, Files, Grid2X2, List, Search, X } from 'lucide-react'
 import { type Album, type AlbumDetails, duration, type Job, megabytes, relative, type State, timestamp, title } from './data'
 import { Delete, Removed } from './Delete'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
+import { Provenance } from './Provenance'
 
 const PAGE = 60
 const orders = { added: 'Recently added', artist: 'Artist A–Z', year: 'Newest release' }
@@ -257,11 +258,21 @@ function Opened({ id, data, deleting }: { id: number; data: State; deleting: (id
               <Badge job={job} /> See how it was imported <ChevronRight size={14} />
             </a>
           ) : (
-            <p>No import of this album was recorded here.</p>
+            <p>No import of this album was recorded here. Its download, original tags and decision are unknown.</p>
           )}
         </div>
       )}
       {album && <Tracks album={album} />}
+      {job && (
+        <details className="more">
+          <summary>
+            <FileMusic size={17} />
+            Where it came from
+            <ChevronRight size={16} />
+          </summary>
+          <Provenance job={job} />
+        </details>
+      )}
       {album && (
         <Delete
           album={album}

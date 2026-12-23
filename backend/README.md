@@ -56,7 +56,10 @@ The plugin observes matching and choice. It records source tags, the
 presence of origin.yaml, ranked candidates, track mappings and penalties.
 File tags are read again from disk, because a plugin such as originquery
 can replace the in-memory tags before matching. Origin values come from a
-fixed list of album fields. Nothing else in origin.yaml is reported, and
+fixed list of album fields. An import also reports the same fields as
+stored in the library, and the time the newest audio file was written. That
+is usually the end of the download, unless something set the file times.
+Nothing else in origin.yaml is reported, and
 an unreadable file counts as present with no values. Each penalty carries
 its share of the distance, so the shares add up to the total. Reports
 from v0.1 stay readable and leave the missing comparison data unknown.

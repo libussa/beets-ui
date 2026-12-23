@@ -44,6 +44,7 @@ from beetsplug.inbox import (
     emit,
     publish,
     release_id,
+    stored,
 )
 from beetsplug.removal import Refused
 from requests import RequestException
@@ -410,6 +411,7 @@ def settle(lib, key):
         reason = None if "receipt" in job else "recovered"
         release = release or album.mb_albumid or None
         fields = {"album_id": album.id, "release_id": release, "duplicates": []}
+        fields["stored"] = job.get("stored") or stored(album)
         emit(job, "imported", reason, **fields)
     else:
         emit(job, "failed", "partial_import", duplicates=[album.id])
@@ -525,6 +527,7 @@ class Worker:
             attempt.pop("hold", None)
             attempt.pop("removal", None)
             attempt.pop("album_id", None)
+            attempt.pop("stored", None)
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]

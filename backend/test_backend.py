@@ -144,6 +144,7 @@ def test_comparison_evidence_and_older_reports():
         "candidates": [old, new],
     }
     before, after = Job.model_validate(job).candidates
+    assert Job.model_validate(job).stored is None
     assert before.penalties[0].name == "year" and before.penalties[0].weight is None
     assert before.mapping[0].target == "B" and before.missing is None
     assert after.penalties[0].weight == 0.2 and after.extra == []

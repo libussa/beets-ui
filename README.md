@@ -78,6 +78,10 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   quality, size and folder, and to see how it was imported. This reads the
   library through the worker. Without it, the page shows up to 24 albums
   from the latest snapshot.
+- **Where it came from**, in an album's details, shows the download folder,
+  when its files were written, when and how it was imported, and its album
+  tags before and after. An open import has the same under **Source
+  details**. Anything that was not recorded at the time shows as unknown.
 - **Delete album**, at the end of an album's details, removes it from the
   library and its files from disk, after you confirm. The original download
   is not touched. Logs and other files that Beets does not track stay, and
