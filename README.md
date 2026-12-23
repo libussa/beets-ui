@@ -103,13 +103,6 @@ The UI and the plugins are released together, so update both at once.
    docker compose exec -u abc beets flock /config/import.lock beet import -q "/downloads/ALBUM"
    ```
 
-To update, pull the images and recreate both containers. Without
-`--force-recreate`, the old plugins stay in the Beets container.
-
-```bash
-docker compose pull && docker compose up -d --force-recreate
-```
-
 **The UI has no login.** The example only listens on this machine. To open it
 to others, put it behind a proxy that asks for one, such as
 [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/). Never publish the
@@ -118,6 +111,15 @@ port of the worker, 8338.
 To add it to a Beets that you run in another way, install the plugins there and
 run `beet worker` as a service. The [worker guide](worker/README.md) has the
 details.
+
+### Update
+
+Pull the images and recreate both containers. Without `--force-recreate`, the
+old plugins stay in the Beets container. The UI warns when the two differ.
+
+```bash
+docker compose pull && docker compose up -d --force-recreate
+```
 
 ## Settings
 

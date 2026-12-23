@@ -501,6 +501,20 @@ test('say when a pause does not hold, and when an import may be stuck', async ({
   await expect(page.getByRole('complementary')).toBeVisible()
 })
 
+test('warn when the plugins in Beets have another version', async ({ page }) => {
+  await page.goto('/')
+  const banner = page.getByRole('status').filter({ hasText: 'Update the UI and its plugins together.' })
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  await expect(banner).toHaveCount(0)
+  await page.route('**/api/state', async (route) => {
+    const state = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...state, version: '0.12.0', plugins: '0.11.0 or older' } })
+  })
+  await page.reload()
+  await expect(banner).toContainText('The UI is version 0.12.0, the plugins in Beets are 0.11.0 or older.')
+  await page.screenshot({ path: 'test-results/versions.png' })
+})
+
 test('pause and resume imports', async ({ page }) => {
   await page.goto('/')
   const banner = page.getByRole('status').filter({ hasText: 'Imports are paused' })

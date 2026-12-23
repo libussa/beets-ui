@@ -509,7 +509,7 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
         else:
             (tmp_path / "paused").unlink()
 
-    answers = [{"held": False}, {"held": True}]
+    answers = [{"held": False}, {"held": True, "version": "0.12.0"}]
 
     async def reach(_, method, path, **options):
         assert (method, path) == ("GET", "pause")
@@ -520,13 +520,15 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
     monkeypatch.setattr("backend.worker.Worker.call", call)
     monkeypatch.setattr("backend.worker.Worker.reach", reach)
     async with app.router.lifespan_context(app):
-        seen = []
+        seen, plugins = [], []
         while "down" not in seen:
-            importer = (await client.get("/api/state")).json()["importer"]
-            if importer and importer not in seen:
-                seen.append(importer)
+            state = (await client.get("/api/state")).json()
+            if state["importer"] and state["importer"] not in seen:
+                seen.append(state["importer"])
+                plugins.append(state["plugins"])
             await asyncio.sleep(0.1)
         assert seen == ["free", "held", "down"]
+        assert plugins == ["0.11.0 or older", "0.12.0", None]
         assert (
             await client.post("/api/pause", json={"paused": True})
         ).status_code == 403

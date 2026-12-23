@@ -15,6 +15,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-install-project --no-cache --compile-bytecode \
     && install -d -o 1000 -g 1000 /data
 COPY backend/*.py backend/
+COPY worker/pyproject.toml worker/
 COPY --from=frontend /web/dist web/dist
 ENV BEETS_UI_FEED=/feed BEETS_UI_DB=/data/ui.sqlite PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000

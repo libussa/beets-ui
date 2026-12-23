@@ -10,6 +10,9 @@ web/*
 !web/vite.config.ts
 !web/src/
 !web/public/
+!worker/
+worker/*
+!worker/pyproject.toml
 !pyproject.toml
 !uv.lock
 **/node_modules

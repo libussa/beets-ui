@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
@@ -1751,12 +1752,12 @@ def pausing():
     assert post("x", None, operation="pause", paused="no") == (400, "invalid_request")
     with open(config / "lock", "rb") as lock:  # An import that is running goes on.
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert get("pause")[1] == {"held": False}
+        assert get("pause")[1]["held"] is False
         assert post("x", None, operation="pause", paused=True) == (202, None)
         time.sleep(1)
-        assert get("pause")[1] == {"held": False}
+        assert get("pause")[1]["held"] is False
     becomes(False)
-    assert get("pause")[1] == {"held": True}
+    assert get("pause")[1] == {"held": True, "version": version("beets-ui-worker")}
 
     # Requests still run. Retries, and reports of what waits for the watcher, do not.
     assert accept("Good")[0] == "imported" and not free()

@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime
 from functools import partial
 from http.server import BaseHTTPRequestHandler
+from importlib.metadata import PackageNotFoundError, version
 from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
@@ -16,6 +17,11 @@ from beetsplug.worker.jobs import Refused, files
 from beetsplug.worker.session import DECISIONS
 
 log = logging.getLogger("beets")
+
+try:
+    VERSION = version("beets-ui-worker")  # As it started, not as installed since
+except PackageNotFoundError:
+    VERSION = None  # Loaded from a folder
 
 
 def exact(value, kind):
@@ -114,7 +120,7 @@ def handler(worker, token):
                 elif url.path.startswith("/refresh/"):
                     answer = refresh.read(int(url.path.removeprefix("/refresh/")))
                 elif url.path == "/pause":
-                    answer = {"held": bool(worker.held)}
+                    answer = {"held": bool(worker.held), "version": VERSION}
                 elif url.path == "/scan":
                     answer = worker.scan.read()
                 else:

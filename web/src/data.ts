@@ -127,6 +127,8 @@ export type State = {
   paused: boolean
   // Whether it holds the watcher back. Null when that is not known
   importer: 'held' | 'free' | 'down' | null
+  version: string
+  plugins: string | null // The version in Beets. Null when that is not known
   jobs: Job[]
   albums: Album[]
   removals: Removal[]

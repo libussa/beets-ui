@@ -181,6 +181,8 @@ resuming. It checks for a free lock twice a second, so a watcher needs a gap
 between two imports, such as its settle time. When the worker stops, the lock
 is free and the watcher goes on. `GET /pause` says whether the worker holds
 the lock, so the UI can tell a pause that holds from one that does not yet.
+It also gives the version of the plugins, so the UI can warn when its own
+differs.
 
 Discs of one album are treated as one source, whether inside an album folder
 or beside each other, such as `Album CD1` and `Album CD2`. Beets joins

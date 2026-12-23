@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import sqlite3
+import tomllib
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -29,6 +30,9 @@ from .state import (
 from .worker import Worker
 
 DEFER = timedelta(days=7)
+# The plugins are released with this service, under one version.
+PACKAGE = Path(__file__).parent.parent / "worker/pyproject.toml"
+VERSION = tomllib.loads(PACKAGE.read_text())["project"]["version"]
 
 
 @asynccontextmanager
@@ -43,7 +47,7 @@ async def lifespan(app):
         app.state.worker = demo.Demo(changed)
         app.state.decisions = app.state.worker.decisions
         app.state.decide = partial(remember, app.state.decisions)
-        app.state.importer = "held"
+        app.state.importer, app.state.plugins = "held", VERSION
         app.state.art = None
         yield
         return
@@ -96,18 +100,19 @@ async def lifespan(app):
         # The feed only says that a pause was asked for, not that it holds.
         while not shutdown.is_set():
             try:
-                importer = "held" if await app.state.worker.held() else "free"
+                held, plugins = await app.state.worker.status()
+                importer = "held" if held else "free"
             except HTTPException, ValueError, KeyError:
-                importer = "down"
-            if importer != app.state.importer:
-                app.state.importer = importer
+                importer, plugins = "down", None
+            if (importer, plugins) != (app.state.importer, app.state.plugins):
+                app.state.importer, app.state.plugins = importer, plugins
                 app.state.revision += 1
             await rest()
 
     store.poll()
     app.state.data = store.data
     app.state.revision = 1
-    app.state.importer = None  # Not known yet, or no worker
+    app.state.importer = app.state.plugins = None  # Not known yet, or no worker
     tasks = [asyncio.create_task(refresh())]
     if app.state.worker:
         tasks += [asyncio.create_task(hold()), asyncio.create_task(ping())]
@@ -130,6 +135,8 @@ async def read_state():
         "jobs": triage(data["jobs"], app.state.decisions, datetime.now(UTC)),
         "actions": bool(app.state.worker),
         "importer": app.state.importer,
+        "version": VERSION,
+        "plugins": app.state.plugins,
     }
 
 

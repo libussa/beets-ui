@@ -117,6 +117,17 @@ export function Notices({ data }: { data: State }) {
           {data.actions && paused && !down && <Pause paused />}
         </div>
       )}
+      {data.plugins && data.plugins !== data.version && (
+        <div className="paused wrap" role="status">
+          <span>
+            <strong>Update the UI and its plugins together.</strong> The UI is version {data.version}, the plugins in
+            Beets are {data.plugins}. Some things may not work until both are the same.
+          </span>
+          <a className="action" href="https://github.com/libussa/beets-ui#update" target="_blank" rel="noreferrer">
+            How to update
+          </a>
+        </div>
+      )}
       {stuck(data.jobs).map((job) => (
         <div className="paused wrap" role="status" key={job.id}>
           <span>
