@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from .state import Album, Candidate, Job, Snapshot, Step, Tags, Track
+from .state import Album, Candidate, Decision, Job, Snapshot, Step, Tags, Track
 
 RECORDS = [
     ("Mira Vale", "Soft Geometry"),
@@ -259,12 +259,12 @@ def demo():
             candidates=[match(i, 0.045, ["tracks"])],
         )
     for i, status in enumerate(
-        ("matching", "queued", "waiting", "importing", "ignored"), 1
+        ("matching", "queued", "waiting", "importing", "needs_review"), 1
     ):
         jobs.append(
             Job(
                 id=f"active-{i}",
-                source=f"/downloads/{status}",
+                source=f"/downloads/active-{i}",
                 artist=[
                     "Sun Atlas",
                     "Kira Grey",
@@ -287,11 +287,17 @@ def demo():
                     Step(
                         at=now - timedelta(minutes=i if i < 5 else 178),
                         status=status,
-                        reason={"waiting": "missing_origin", "ignored": "ignored"}.get(
-                            status
-                        ),
+                        reason={
+                            "waiting": "missing_origin",
+                            "needs_review": "weak",
+                        }.get(status),
                     )
                 ],
             )
         )
-    return jobs, Snapshot(at=now, albums=albums)
+    ignored = jobs[-1]
+    return (
+        jobs,
+        Snapshot(at=now, albums=albums),
+        {ignored.source: Decision(choice="ignored", job=ignored.id)},
+    )

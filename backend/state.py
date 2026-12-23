@@ -1,7 +1,9 @@
 """One retained record per album task. A choice is never a receipt."""
 
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 
 from pydantic import (
@@ -23,8 +25,8 @@ Status = Literal[
     "duplicate",
     "failed",
     "imported",
-    "ignored",
 ]
+ATTENTION = ("needs_review", "duplicate", "failed")
 
 
 class Metadata(BaseModel):
@@ -133,6 +135,41 @@ class Snapshot(BaseModel):
     skips: list[Job] = []
 
 
+class Decision(BaseModel):
+    """Set one source aside. Only this service reads it, so Beets never does."""
+
+    choice: Literal["ignored", "deferred"]
+    until: AwareDatetime | None = None
+    job: str
+    fingerprint: str | None = None
+
+    def covers(self, row, now):
+        if row["status"] not in ATTENTION or (self.until and self.until <= now):
+            return False
+        # A logged skip keeps its ID when its files change. It loses its
+        # fingerprint once they are gone, which needs no new decision.
+        if row["id"] == self.job:
+            return row["fingerprint"] in (None, self.fingerprint)
+        # A later attempt on the same files, unless it left something to clean up.
+        return (
+            row["fingerprint"] is not None
+            and row["fingerprint"] == self.fingerprint
+            and row["reason"] not in ("partial_import", "outcome_unknown")
+        )
+
+
+def triage(rows, decisions, now: datetime):
+    """Mark the current attempts set aside. They offer no import until restored."""
+    results = []
+    for row in rows:
+        decision = decisions.get(row["source"]) if row["current"] else None
+        if decision and decision.covers(row, now):
+            aside = decision.model_dump(include={"choice", "until"})
+            row = {**row, "acceptable": False, "retryable": False, "set_aside": aside}
+        results.append(row)
+    return results
+
+
 def state(jobs, snapshot, errors=0, demo=False):
     albums = snapshot.albums if snapshot else []
     # Historical skips have no reliable time. They never supersede observed tasks.
@@ -157,7 +194,7 @@ def state(jobs, snapshot, errors=0, demo=False):
                 and latest.status in ("needs_review", "failed")
                 and bool(job.content),
                 retryable=job.source not in seen
-                and latest.status in ("needs_review", "failed", "duplicate")
+                and latest.status in ATTENTION
                 # A logged skip has no time. Its missing source is long gone.
                 and not (latest.reason == "source_missing" and not latest.at)
                 and (not job.fingerprint if job.whole is None else job.whole),
@@ -176,6 +213,13 @@ def state(jobs, snapshot, errors=0, demo=False):
     }
 
 
+def remember(decisions, source, decision):
+    if decision:
+        decisions[source] = decision
+    else:
+        decisions.pop(source, None)
+
+
 class Store:
     """Poll atomically published reports. Retain the last good copy across outages."""
 
@@ -186,8 +230,28 @@ class Store:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS reports (name TEXT PRIMARY KEY, body BLOB)"
         )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS decisions (source TEXT PRIMARY KEY, body TEXT)"
+        )
+        self.decisions = {
+            source: Decision.model_validate_json(body)
+            for source, body in self.db.execute("SELECT source, body FROM decisions")
+        }
+        # Polls and decisions run in threads that share this connection.
+        self.lock = Lock()
         self.stamps = {}
         self.errors = None
+
+    def decide(self, source, decision):
+        with self.lock:
+            with self.db:
+                self.db.execute("DELETE FROM decisions WHERE source = ?", (source,))
+                if decision:
+                    self.db.execute(
+                        "INSERT INTO decisions VALUES(?, ?)",
+                        (source, decision.model_dump_json()),
+                    )
+            remember(self.decisions, source, decision)
 
     def poll(self):
         errors = 0
@@ -197,7 +261,7 @@ class Store:
         except OSError:
             files = []
             errors += 1
-        with self.db:
+        with self.lock, self.db:
             for path in files:
                 if path.suffix != ".json" or path.is_symlink() or not path.is_file():
                     continue

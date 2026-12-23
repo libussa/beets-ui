@@ -137,12 +137,14 @@ Accepting a reviewed MusicBrainz release through a private HTTP worker,
 [verified](observer/worker_check.py) against repeats, changed sources,
 duplicates and imports killed at each stage. Matching a source again,
 including historical skips, for a fresh review that never imports by itself.
+Ignoring a source until its files change, or deferring it for a week. The UI
+stores both, without the worker or any change in Beets.
 
 **Decision** — `beet worker` is a plugin command with a small HTTP API, not a
 command directory. A request made while Beets is down fails at once instead
 of running unexpectedly later. Outcomes return through the report feed.
 
-**Next** — Ignore, defer and import as-is. Accept a release that was not
+**Next** — Import as-is. Accept a release that was not
 among the candidates. Retry failed lookups automatically with bounded
 backoff. Support albums whose discs are in sibling folders.
 

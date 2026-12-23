@@ -3,8 +3,10 @@ import os
 import re
 import sqlite3
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
@@ -16,14 +18,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import demo
-from .state import Store, state
+from .state import ATTENTION, Decision, Store, remember, state, triage
+
+DEFER = timedelta(days=7)
 
 
 @asynccontextmanager
 async def lifespan(app):
     if os.getenv("BEETS_UI_DEMO") == "1":
-        app.state.demo = demo.demo()
+        *app.state.demo, app.state.decisions = demo.demo()
         app.state.data = state(*app.state.demo, demo=True)
+        app.state.decide = partial(remember, app.state.decisions)
         app.state.revision = 1
         app.state.art = None
         app.state.worker = None
@@ -32,6 +37,8 @@ async def lifespan(app):
 
     feed = Path(os.getenv("BEETS_UI_FEED", ".bench/feed"))
     store = Store(Path(os.getenv("BEETS_UI_DB", ".bench/ui.sqlite")), feed)
+    app.state.decisions = store.decisions
+    app.state.decide = store.decide
     app.state.art = feed / "art"
     app.state.worker = os.getenv("BEETS_UI_WORKER")
 
@@ -75,11 +82,19 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 @app.get("/api/state")
 async def read_state():
     data = app.state.data
-    return {**data, "actions": data["demo"] or bool(app.state.worker)}
+    return {
+        **data,
+        "jobs": triage(data["jobs"], app.state.decisions, datetime.now(UTC)),
+        "actions": data["demo"] or bool(app.state.worker),
+    }
 
 
 class Accept(BaseModel):
     release: UUID
+
+
+class Decide(BaseModel):
+    choice: Literal["ignored", "deferred"] | None
 
 
 JobId = Annotated[str, PathParam(pattern=r"^[\w-]{1,80}$")]
@@ -99,6 +114,25 @@ async def accept(job: JobId, body: Accept):
 @app.post("/api/jobs/{job}/retry", status_code=202, dependencies=[Depends(same_site)])
 async def retry(job: JobId):
     return await request("retry", job)
+
+
+@app.post("/api/jobs/{job}/decision", dependencies=[Depends(same_site)])
+async def decide(job: JobId, body: Decide):
+    """Set a source aside, or restore it. This never reaches the worker."""
+    row = next((row for row in app.state.data["jobs"] if row["id"] == job), None)
+    if not row:
+        raise HTTPException(404, "unknown_job")
+    if not row["current"] or row["status"] not in ATTENTION:
+        raise HTTPException(409, "superseded")
+    decision = body.choice and Decision(
+        choice=body.choice,
+        until=datetime.now(UTC) + DEFER if body.choice == "deferred" else None,
+        job=job,
+        fingerprint=row["fingerprint"],
+    )
+    await asyncio.to_thread(app.state.decide, row["source"], decision)
+    app.state.revision += 1
+    return {}
 
 
 async def request(operation, job, release=None):

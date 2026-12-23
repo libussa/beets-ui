@@ -3,8 +3,8 @@
 An import inbox for one Beets library. Beets keeps running separately. The
 web service reads reports, stores history in SQLite and streams updates to
 the browser. It has no access to Docker or your music. With the optional
-worker it can ask Beets to import a release you reviewed. Without it, the
-UI is read-only.
+worker it can ask Beets to import a release you reviewed. Without it, you
+can still set albums aside, which changes nothing in Beets.
 
 ## Run locally
 
@@ -48,6 +48,12 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   with the worker. It refreshes the review and never imports, even when the
   new match is strong. Use it after a failed lookup, a changed source or an
   old skip.
+- **Ignore** hides an album until its audio files or `origin.yaml` change.
+  **Defer for a week** also brings it back after seven days. Repeat attempts
+  on the same files stay hidden, unless one leaves a partial import or an
+  unknown outcome. Find both in their own tabs and use **Move back to
+  inbox** to restore one. No worker is needed. Nothing is deleted, and the
+  watcher can still import the album.
 - **Activity** retains earlier attempts and successful imports. Filter by
   status or press `/` to search. Open the header indicator for feed errors
   and the last observed import and snapshot times. A connected browser

@@ -87,8 +87,8 @@ Report the queue transition after the wait.
 
 After the process exits, use `finished` for zero exit status or `failed` for
 a command error. Neither turns a skip into a success. Without these reports
-a terminated process may remain at the last observed stage. Ignored is
-supported in the feed and demo only. A skip is never an ignore decision.
+a terminated process may remain at the last observed stage. A skip is never
+an ignore decision. Only the UI records those.
 
 ```bash
 /lsiopy/bin/python /observer/inbox.py finished
@@ -192,6 +192,13 @@ only invented in-memory examples. Use a single Uvicorn worker.
   attempt, or 404 when no worker is configured.
 - `POST /api/jobs/{id}/retry` takes no body, needs the same header and
   answers the same way.
+- `POST /api/jobs/{id}/decision` takes `{"choice": "ignored"}`, `"deferred"`
+  or `null` to restore, with the same header. It works on the current
+  attempt of a source that needs attention, without a worker. The state
+  then carries `set_aside` on that attempt. Decisions live only in the UI
+  database. They match file names, sizes and modification times, so touching
+  a file also brings an album back. So does a first scan of a source that
+  had no such record when it was set aside.
 - `GET /api/art/{name}` serves hash-named covers from the feed only.
 
 Health reports observation times and feed/database errors. It cannot prove

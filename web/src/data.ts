@@ -9,8 +9,8 @@ export const labels = {
   matching: 'Matching',
   importing: 'Importing',
   imported: 'Imported',
-  ignored: 'Ignored',
 }
+export type Choice = 'ignored' | 'deferred'
 export type Status = keyof typeof labels
 export type Step = { status: Status; at: string | null; reason: string | null }
 type Metadata = {
@@ -67,6 +67,7 @@ export type Job = Metadata &
     acceptable: boolean
     retryable: boolean
     whole: boolean | null
+    set_aside?: { choice: Choice; until: string | null }
   }
 export type State = {
   demo: boolean
@@ -133,6 +134,9 @@ export function timestamp(iso: string | null) {
   return iso
     ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
     : 'Unknown'
+}
+export function attention(job: Job) {
+  return ['needs_review', 'duplicate', 'failed'].includes(job.status)
 }
 export function title(item: Job | Album) {
   return item.title || ('source' in item && item.source.split('/').pop()) || 'Untitled'

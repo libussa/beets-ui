@@ -14,8 +14,8 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { type Album, type Job, type State, labels, relative, timestamp, title, useFeed } from './data'
-import { Art, Badge, description, Heading, JobDetails, Release } from './Details'
+import { type Album, attention, type Job, type State, labels, relative, timestamp, title, useFeed } from './data'
+import { Art, aside, Badge, description, Heading, JobDetails, Release } from './Details'
 import './styles.css'
 
 const pages = { inbox: 'Inbox', activity: 'Activity', recent: 'Recently added' }
@@ -26,18 +26,9 @@ function pageFromHash(): Page {
   return page === 'activity' || page === 'recent' ? page : 'inbox'
 }
 function group(job: Job) {
-  switch (job.status) {
-    case 'needs_review':
-    case 'duplicate':
-    case 'failed':
-      return 'Needs attention'
-    case 'ignored':
-      return 'Ignored'
-    case 'imported':
-      return 'Imported'
-    default:
-      return 'In progress'
-  }
+  if (job.set_aside) return job.set_aside.choice === 'ignored' ? 'Ignored' : 'Deferred'
+  if (attention(job)) return 'Needs attention'
+  return job.status === 'imported' ? 'Imported' : 'In progress'
 }
 
 function Dialog({ children, close }: { children: ReactNode; close: () => void }) {
@@ -177,6 +168,12 @@ function Browser({ data, page }: { data: State; page: Page }) {
         close()
       }
     : null
+  function decided(job: Job) {
+    setAttempt(job.id)
+    // Continue with the next album, as this one is about to leave the list.
+    if (inbox) setSelected(visible[visible.indexOf(job) + 1]?.id)
+    close()
+  }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (e.key === '/' && !modal && e.target !== search.current) {
@@ -234,7 +231,9 @@ function Browser({ data, page }: { data: State; page: Page }) {
           <Badge job={requested} />
           <span>
             <strong>{title(requested)}</strong>
-            {description(requested) !== labels[requested.status] && ' · ' + description(requested)}
+            {requested.set_aside
+              ? ' · ' + aside(requested)
+              : description(requested) !== labels[requested.status] && ' · ' + description(requested)}
           </span>
           <button className="icon" aria-label="Dismiss" onClick={() => setAttempt(undefined)}>
             <X size={16} />
@@ -261,7 +260,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
           <section className="queue panel">
             {inbox ? (
               <div className="tabs">
-                {['Needs attention', 'In progress', 'Ignored'].map((key) => (
+                {['Needs attention', 'In progress', 'Deferred', 'Ignored'].map((key) => (
                   <button
                     key={key}
                     aria-pressed={section === key}
@@ -320,7 +319,12 @@ function Browser({ data, page }: { data: State; page: Page }) {
           </section>
           {active ? (
             <aside className="detail panel" aria-label="Selected import" key={active.id}>
-              <JobDetails job={active} close={close} accepted={accepted} />
+              <JobDetails
+                job={active}
+                close={close}
+                accepted={accepted}
+                decided={() => decided(active)}
+              />
             </aside>
           ) : (
             <aside className="panel blank">
@@ -333,7 +337,12 @@ function Browser({ data, page }: { data: State; page: Page }) {
       {opened && (
         <Dialog close={close}>
           {'history' in opened ? (
-            <JobDetails job={opened} close={close} accepted={accepted} />
+            <JobDetails
+              job={opened}
+              close={close}
+              accepted={accepted}
+              decided={() => decided(opened)}
+            />
           ) : (
             <>
               <button className="close icon" aria-label="Close details" onClick={close}>

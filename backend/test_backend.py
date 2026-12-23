@@ -1,12 +1,13 @@
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from .app import app
 from .proof_feed import convert
-from .state import Job, Store, state
+from .state import Decision, Job, Store, state, triage
 
 
 def test_replay_and_restart(tmp_path):
@@ -235,3 +236,73 @@ def test_only_whole_current_sources_can_be_retried():
         "never_matched",
         "away",
     }
+
+
+def test_decisions_follow_unchanged_files():
+    now = datetime(2026, 1, 2, tzinfo=UTC)
+
+    def aside(decision, key="new", status="needs_review", reason="weak", files="f"):
+        extra = {"album_id": 1} if status == "imported" else {}
+        step = {"status": status, "reason": reason}
+        job = Job(id=key, source="A", fingerprint=files, history=[step], **extra)
+        [row] = triage(state([job], None)["jobs"], {"A": decision}, now)
+        assert not (row.get("set_aside") and row["retryable"])
+        return "set_aside" in row
+
+    ignored = Decision(choice="ignored", job="old", fingerprint="f")
+    assert aside(ignored, "old") and aside(ignored)
+    assert aside(ignored, status="failed", reason="provider_failure")
+    assert aside(ignored, "old", reason="source_missing", files=None)
+    assert not aside(ignored, files=None)
+    assert not aside(ignored, "old", files="changed")
+    assert not aside(ignored, files="changed")
+    assert not aside(ignored, status="failed", reason="partial_import")
+    assert aside(ignored, "old", status="failed", reason="partial_import")
+    assert not aside(ignored, status="matching")
+    assert not aside(ignored, status="imported")
+    unknown = Decision(choice="ignored", job="old")
+    assert aside(unknown, "old", files=None)
+    assert not aside(unknown, files=None) and not aside(unknown, "old")
+    for days, expected in ((1, True), (0, False)):
+        later = now + timedelta(days=days)
+        deferred = ignored.model_copy(update={"choice": "deferred", "until": later})
+        assert aside(deferred) is expected
+
+
+@pytest.mark.anyio
+async def test_decisions_need_no_worker_and_survive_a_restart(
+    monkeypatch, tmp_path, client
+):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.delenv("BEETS_UI_WORKER", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    for key, day in (("old", 1), ("new", 2)):
+        step = {"status": "needs_review", "at": f"2026-01-0{day}T00:00:00Z"}
+        job = {"id": key, "source": "A", "fingerprint": "f", "history": [step]}
+        (tmp_path / f"{key}.json").write_text(json.dumps(job))
+
+    async def post(key, choice, site="1"):
+        headers = {"X-Beets-UI": site}
+        url = f"/api/jobs/{key}/decision"
+        response = await client.post(url, json={"choice": choice}, headers=headers)
+        return response.status_code
+
+    async def aside():
+        rows = (await client.get("/api/state")).json()["jobs"]
+        return {row["id"]: row["set_aside"] for row in rows if "set_aside" in row}
+
+    async with app.router.lifespan_context(app):
+        assert await post("new", "ignored", "") == 403
+        assert await post("new", "deleted") == 422
+        assert await post("gone", "ignored") == 404
+        assert await post("old", "ignored") == 409
+        assert await aside() == {}
+        assert await post("new", "ignored") == 200
+    async with app.router.lifespan_context(app):
+        assert await aside() == {"new": {"choice": "ignored", "until": None}}
+        assert await post("new", "deferred") == 200
+        assert (await aside())["new"]["until"]
+        assert await post("new", None) == 200
+        assert await aside() == {}
+    async with app.router.lifespan_context(app):
+        assert await aside() == {}

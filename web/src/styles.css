@@ -76,6 +76,9 @@ kbd { font: 12px Inter,sans-serif; text-align:center; width:20px; border:1px sol
 .total { font-size: 12px; font-weight: 550; padding: 1px 6px; background: var(--raised); border-radius: 6px; color: var(--muted); min-width:21px; text-align:center }
 .tabs button[aria-pressed=true] { color: var(--ink) }
 .tabs button[aria-pressed=true] .total { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent) }
+.tabs { overflow-x:auto; overflow-y:hidden }
+.tabs button { flex:none }
+.tabs [aria-pressed=true]::after { bottom:0 }
 .activity-filter { justify-content:space-between }
 select { height:32px; font-size:13px }
 .row { display:grid; grid-template-columns: 52px minmax(0,1fr) 126px 75px 16px; gap: 16px; align-items:center; width:100%; padding: 15px 20px 15px 22px }
@@ -144,8 +147,8 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .action:hover { background:var(--raised) }
 .action.primary { color:var(--accent); border-color:currentColor }
 .action:disabled { opacity:.6; cursor:default }
-.retry { width:100% }
-.retry .action { margin-top:0 }
+.retry,.decide { width:100% }
+.retry .action,.decide .action { margin-top:0 }
 .confirm { margin-top:12px; padding:12px; border:1px solid var(--edge); border-radius:9px; line-height:1.5 }
 .confirm strong { font-size:inherit }
 .problem { color:var(--bad); margin-top:6px }
@@ -234,7 +237,8 @@ dialog .sleeve { padding-right:39px }
   nav a { font-size:12px }
   nav a svg { width:15px }
   .row .badge svg { display:none }
-  .tabs { gap:10px; padding-inline:10px }
+  .tabs { gap:7px; padding-inline:9px }
+  .tabs button { gap:5px }
   .tabs button { font-size:11px }
   .sleeve .cover { width:78px }
   .sleeve p { margin:3px 0 6px }

@@ -14,19 +14,17 @@ import {
   ListMusic,
   LoaderCircle,
   Search,
-  SkipForward,
   X,
 } from 'lucide-react'
-import { Accept, Retry } from './Accept'
+import { Accept, Decide, Retry } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
-import { type Album, type Candidate, type Job, labels, summary, timestamp, title } from './data'
+import { type Album, attention, type Candidate, type Job, labels, summary, timestamp, title } from './data'
 
 const icons = {
   needs_review: Info,
   duplicate: Copy,
   failed: AlertCircle,
   imported: BadgeCheck,
-  ignored: SkipForward,
   matching: Search,
   waiting: Clock3,
   queued: ListMusic,
@@ -48,7 +46,6 @@ const reasons: Record<string, string> = {
   command_failed: 'Import command failed',
   no_task: 'No task created',
   empty_results: 'No results · provider status unknown',
-  ignored: 'Ignored',
   skipped: 'Skipped by Beets',
   release_changed: 'Release changed since the review',
   interrupted: 'Interrupted before anything was imported',
@@ -59,6 +56,13 @@ const reasons: Record<string, string> = {
 }
 export function description(job: Job) {
   return (job.reason && (reasons[job.reason] || job.reason.replaceAll('_', ' '))) || labels[job.status]
+}
+export function aside(job: Job) {
+  if (!job.set_aside) return ''
+  const { choice, until } = job.set_aside
+  if (choice === 'ignored') return 'Ignored until its files change'
+  const day = new Date(until!).toLocaleDateString(undefined, { dateStyle: 'medium' })
+  return `Deferred until ${day}, or until its files change`
 }
 export function Badge({ job }: { job: Job }) {
   const Icon = icons[job.status]
@@ -158,10 +162,12 @@ export function JobDetails({
   job,
   close,
   accepted,
+  decided,
 }: {
   job: Job
   close: () => void
   accepted: Accepting
+  decided: () => void
 }) {
   return (
     <>
@@ -182,7 +188,9 @@ export function JobDetails({
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
         {job.status === 'needs_review' && <SearchLinks job={job} />}
+        {job.set_aside && <p>{aside(job)}</p>}
         {accepted && job.retryable && <Retry job={job} requested={accepted} />}
+        {job.current && attention(job) && <Decide job={job} decided={decided} />}
       </section>
       {job.candidates.length > 0 && (
         <section className="matches">
@@ -192,7 +200,7 @@ export function JobDetails({
           {job.candidates.map((match, index) => (
             <Match job={job} match={match} accepted={accepted} key={index} />
           ))}
-          {accepted && job.current && job.status === 'needs_review' && !job.acceptable && (
+          {accepted && job.current && job.status === 'needs_review' && !job.acceptable && !job.set_aside && (
             <p className="note">
               {job.retryable && (job.whole === null || job.reason?.startsWith('source_'))
                 ? 'Match again before choosing a release here.'
