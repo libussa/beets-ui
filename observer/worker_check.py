@@ -39,7 +39,7 @@ parts = {
         "Remixed",
         "Untitled",
     ],
-    "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings"],
+    "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings", "Linked"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -181,7 +181,7 @@ def start():
     )
     for _ in range(100):
         try:
-            post("x", "x")
+            post("x", spare)
             return process
         except urllib.error.URLError:
             time.sleep(0.1)
@@ -194,7 +194,14 @@ def albums():
 
 
 if part == "retries":
-    catalog["search"] |= {"Down": "error", "Strong": []}
+    catalog["search"] |= {"Down": "error", "Strong": [], "Linked": []}
+    # A third track that the files lack, which this policy hides from searches.
+    third = {"title": "Star", "track_id": spare, "index": 3, "medium_index": 3}
+    releases[ids["Linked"]]["tracks"].append(
+        {**third, "medium": 1, "medium_total": 3, "length": 1}
+    )
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("match: {ignored: missing_tracks}\n")
     releases[ids["Strong"]] = release("Strong")
 if part == "as_is":
     catalog["search"] |= {"Unknown": [], "Offline": "error", "Edited": "error"}
@@ -421,8 +428,8 @@ def with_plugins():
     assert not Item.from_path(os.fsencode(first)).mb_albumid
 
 
-def retry(job):
-    status, attempt = post(job, None)
+def retry(job, release=None):
+    status, attempt = post(job, release, operation="retry")
     assert status == 202, attempt
     return outcome(attempt)
 
@@ -514,6 +521,26 @@ def retries():
     status, reason, job = retry(jobs("Strong")[-1]["id"])
     assert (status, reason) == ("needs_review", "strong_match") and albums() == count
     assert job["recommendation"] == "strong" and accept("Strong")[0] == "imported"
+
+    # Load a release that no search found, then import it like any other.
+    first = jobs("Linked")[-1]["id"]
+    assert post(first, "12345", operation="retry") == (400, "invalid_request")
+    status, reason, job = retry(first, str(UUID(int=77)))
+    assert (status, reason) == ("needs_review", "release_missing")
+    outage, releases[spare] = releases[spare], "error"
+    save()
+    assert retry(job["id"], spare)[:2] == ("failed", "provider_failure")
+    releases[spare] = outage
+    save()
+    count = albums()
+    last = jobs("Linked")[-1]["id"]
+    status, reason, job = retry(last, ids["Linked"])
+    assert (status, reason) == ("needs_review", "release_loaded")
+    assert post(last, None) == (409, "already_decided") and albums() == count
+    [found] = job["candidates"]
+    assert found["release_id"] == ids["Linked"] and len(found["missing"]) == 1
+    assert job["release_id"] is None and job["decision"] is None
+    assert accept("Linked")[0] == "imported" and albums() == count + 1
 
     # Discs under one folder are one source. Sibling folders are not.
     _, reason, job = retry(jobs("Discs")[-1]["id"])

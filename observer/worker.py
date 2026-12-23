@@ -20,7 +20,7 @@ import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from beets import config, logging, plugins, ui
 from beets.autotag.match import Recommendation
@@ -96,7 +96,8 @@ class ReviewSession(ImportSession):
         self.operation = job["request"]["operation"]
         self.decision = DECISIONS[self.operation]
         self.release = job["request"]["release"]
-        self.agreed = self.release and shown(reviewed(job, self.release))
+        if self.operation == "accept":
+            self.agreed = shown(reviewed(job, self.release))
         self.reason = None
         self.imported = None
 
@@ -105,8 +106,10 @@ class ReviewSession(ImportSession):
             return Action.SKIP  # Another album in a subdirectory
         if self.operation == "retry":
             # Even a strong match waits for the user to accept it.
-            self.reason = "no_match"
-            if task.candidates:
+            self.reason = "release_missing" if self.release else "no_match"
+            if self.release and task.candidates:
+                self.reason = "release_loaded"
+            elif task.candidates:
                 strong = task.rec == Recommendation.strong
                 self.reason = "strong_match" if strong else "weak"
             return Action.SKIP
@@ -179,6 +182,10 @@ def run(lib, key):
     # Otherwise an outage looks like a missing release. When matching, one failing
     # provider must not hide what the others found. As-is needs none of them.
     config["raise_on_error"] = bool(release)
+    if release:
+        # These settings would hide the one release the user named.
+        config["match"]["ignored"] = []
+        config["match"]["required"] = []
     config["import"].set_args(
         {
             "autotag": True,
@@ -276,7 +283,7 @@ class Worker:
         self.queue.put(None)
 
     def request(self, operation, key, release=None):
-        """Queue an attempt, once per job."""
+        """Queue an attempt, once per job. A retry can load one named release."""
         request = {"job": key, "operation": operation, "release": release}
         with self.deciding:
             jobs = attempts()
@@ -309,7 +316,7 @@ class Worker:
                 "id": uuid4().hex,
                 "request": request,
                 "decision": DECISIONS[operation],
-                "release_id": release,
+                "release_id": release if operation == "accept" else None,
                 "duplicates": [],
                 "history": [],
             }
@@ -377,13 +384,12 @@ def handler(worker, token):
                 if operation not in DECISIONS or not 0 < size < 1024:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
-                accepting = operation == "accept"
-                key, release = body["job"], body["release"] if accepting else None
-                if not isinstance(key, str) or (
-                    accepting and not (isinstance(release, str) and release)
-                ):
+                key, release = body["job"], body.get("release")
+                if not isinstance(key, str) or operation == "as-is" and release:
                     raise TypeError
-            except (ValueError, KeyError, TypeError):
+                if release or operation == "accept":
+                    release = str(UUID(release))
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
             try:
                 self.reply(202, attempt=worker.request(operation, key, release))

@@ -97,6 +97,28 @@ test('match an album again and return to its new review', async ({ page }) => {
   await expect(row).toContainText('Just now')
 })
 
+test('review a release from a pasted link', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Tidal Memory/ }).click()
+  const details = page.getByRole('complementary')
+  await details.getByRole('button', { name: 'Use a release link' }).click()
+  const id = '00000000-0000-0000-0000-00000000002a'
+  const input = details.getByRole('textbox', { name: 'MusicBrainz release link' })
+  // Typing a slash here must not jump to the search.
+  await input.pressSequentially('musicbrainz.org/release-group/' + id)
+  await details.getByRole('button', { name: 'Review' }).click()
+  await expect(details).toContainText('not to a release group')
+  await input.fill(`https://musicbrainz.org/release/${id}?tport=8000`)
+  await input.press('Enter')
+  await expect(page.getByRole('status')).toContainText('Release loaded, ready to review')
+  await expect(details.getByRole('link', { name: 'MusicBrainz', exact: true })).toHaveAttribute(
+    'href',
+    'https://musicbrainz.org/release/' + id,
+  )
+  await details.getByRole('button', { name: 'Import this release' }).click()
+  await expect(details.getByRole('group', { name: 'Confirm import' })).toContainText('as Tidal Memory')
+})
+
 test('import an album without a release, keeping its tags', async ({ page }) => {
   await page.goto('/')
   const row = page.getByRole('button', { name: /Feu de nuit/ })

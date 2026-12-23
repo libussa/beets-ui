@@ -103,7 +103,34 @@ def request(jobs, operation, key, release):
     return attempt
 
 
+def load(attempt):
+    """Pretend that any release fits, apart from its year."""
+    attempt.candidates = [
+        Candidate(
+            artist=attempt.artist,
+            title=attempt.title,
+            year=attempt.year - 1,
+            distance=0.05,
+            penalties=[{"name": "year", "weight": 0.05}],
+            provider="MusicBrainz",
+            release_id=attempt.release_id,
+            **tracks(attempt.tracks, attempt.tracks),
+        )
+    ]
+    attempt.release_id = None
+    attempt.content = "demo"
+    attempt.as_is = AsIs(
+        artist=attempt.artist, title=attempt.title, mixed=False, unread=0
+    )
+    attempt.history.append(
+        Step(at=datetime.now(UTC), status="needs_review", reason="release_loaded")
+    )
+
+
 def finish(attempt):
+    if not attempt.decision and attempt.release_id:
+        load(attempt)
+        return
     if not attempt.decision:
         reason = "weak" if attempt.candidates else "no_match"
         attempt.history.append(

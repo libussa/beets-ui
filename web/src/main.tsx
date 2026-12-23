@@ -176,7 +176,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.key === '/' && !modal && e.target !== search.current) {
+      if (e.key === '/' && !modal && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault()
         search.current?.focus()
       }

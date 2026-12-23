@@ -160,6 +160,11 @@ whole source once. Reports without it cannot be accepted, such as
 historical skips. Match them again to get a fresh review. Sources with links
 never qualify.
 
+Matching again can load one named MusicBrainz release instead of searching.
+It then becomes a candidate to review and accept like any other. The
+`match.ignored` and `match.required` settings do not apply to a release named
+this way or accepted, since they would hide it.
+
 Matching again skips every album, whatever the match, and leaves the library
 and Beets' import history alone. A failed lookup is not retried on its own.
 Discs inside one album folder are treated as one source. Discs in sibling
@@ -198,8 +203,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `POST /api/jobs/{id}/accept` takes `{"release": UUID}` and requires an
   `X-Beets-UI` header, which other sites cannot send. It returns the new
   attempt, or 404 when no worker is configured.
-- `POST /api/jobs/{id}/as-is` and `POST /api/jobs/{id}/retry` take no body,
-  need the same header and answer the same way.
+- `POST /api/jobs/{id}/as-is` and `POST /api/jobs/{id}/retry` need the
+  same header and answer the same way. Only the latter takes an optional
+  `{"release": UUID}` to load.
 - `POST /api/jobs/{id}/decision` takes `{"choice": "ignored"}`, `"deferred"`
   or `null` to restore, with the same header. It works on the current
   attempt of a source that needs attention, without a worker. The state

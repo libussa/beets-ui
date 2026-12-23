@@ -93,6 +93,10 @@ class Accept(BaseModel):
     release: UUID
 
 
+class Retry(BaseModel):
+    release: UUID | None = None
+
+
 class Decide(BaseModel):
     choice: Literal["ignored", "deferred"] | None
 
@@ -117,8 +121,10 @@ async def as_is(job: JobId):
 
 
 @app.post("/api/jobs/{job}/retry", status_code=202, dependencies=[Depends(same_site)])
-async def retry(job: JobId):
-    return await request("retry", job)
+async def retry(job: JobId, body: Retry | None = None):
+    """Search again, or load one release for review."""
+    release = str(body.release) if body and body.release else None
+    return await request("retry", job, release)
 
 
 @app.post("/api/jobs/{job}/decision", dependencies=[Depends(same_site)])

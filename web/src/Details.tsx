@@ -40,6 +40,7 @@ const reasons: Record<string, string> = {
   missing_origin: 'Missing origin.yaml',
   historical_skip: 'Previously skipped',
   release_missing: 'Release unavailable',
+  release_loaded: 'Release loaded, ready to review',
   source_missing: 'Source missing',
   possible_match: 'Possible library match',
   incomplete: 'Incomplete import',
@@ -128,7 +129,7 @@ function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted:
     match.tracks && match.tracks + ' tracks',
   ]
   return (
-    <details className="match">
+    <details className="match" open={job.reason === 'release_loaded'}>
       <summary>
         <span className="edition">
           <strong>{match.title || match.artist || 'Unknown release'}</strong>
@@ -188,7 +189,7 @@ export function JobDetails({
         )}
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
-        {job.status === 'needs_review' && <SearchLinks job={job} />}
+        {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}
         {accepted && job.acceptable && job.as_is && (
           <div className="as-is">

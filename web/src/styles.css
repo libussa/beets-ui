@@ -149,6 +149,9 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .action:disabled { opacity:.6; cursor:default }
 .retry,.decide,.as-is { width:100% }
 .retry .action,.decide .action,.as-is > .action { margin-top:0 }
+.retry form { display:flex; flex-wrap:wrap; gap:8px }
+.retry form .action { margin:0 }
+.retry input { flex:1 1 100%; min-width:0; height:36px; padding:0 11px; font-size:13px; color:var(--ink); background:var(--bg); border:1px solid var(--edge); border-radius:8px }
 .confirm { margin-top:12px; padding:12px; border:1px solid var(--edge); border-radius:9px; line-height:1.5 }
 .confirm strong { font-size:inherit }
 .problem { color:var(--bad); margin-top:6px }

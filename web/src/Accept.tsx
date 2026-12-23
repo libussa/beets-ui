@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from 'react'
-import { Clock3, Download, Inbox, RefreshCw, SkipForward } from 'lucide-react'
+import { type FormEvent, type ReactNode, useState } from 'react'
+import { Clock3, Download, Inbox, Link, RefreshCw, SkipForward } from 'lucide-react'
 import type { Candidate, Choice, Job } from './data'
 
 const errors: Record<string, string> = {
@@ -44,24 +44,68 @@ async function request(
   return answer.attempt
 }
 
+/** Reads a release link or ID. Links to a release group or recording do not count. */
+export function releaseId(text: string) {
+  const id = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
+  return text.trim().match(RegExp(`^(?:(?:https?://)?[\\w.]*musicbrainz\\.org/release/)?(${id})(?:[/?#].*)?$`, 'i'))?.[1]
+}
+
 export function Retry({ job, requested }: { job: Job; requested: (attempt: string) => void }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  async function send() {
+  const [link, setLink] = useState<string>()
+  async function send(release?: string) {
     setSending(true)
     setError('')
     try {
-      requested(await request(job, 'retry'))
+      requested(await request(job, 'retry', { release }))
     } catch (problem) {
       setError((problem as Error).message)
       setSending(false)
     }
   }
+  function load(event: FormEvent) {
+    event.preventDefault()
+    const release = releaseId(link!)
+    if (release) send(release)
+    else setError('Paste a link to a MusicBrainz release, not to a release group or recording.')
+  }
   return (
     <div className="retry">
-      <button className="action" disabled={sending} onClick={send}>
-        <RefreshCw size={14} /> {sending ? 'Requesting…' : 'Match again'}
-      </button>
+      {link === undefined ? (
+        <>
+          <button className="action" disabled={sending} onClick={() => send()}>
+            <RefreshCw size={14} /> {sending ? 'Requesting…' : 'Match again'}
+          </button>
+          <button className="action" disabled={sending} onClick={() => setLink('')}>
+            <Link size={14} /> Use a release link
+          </button>
+        </>
+      ) : (
+        <form onSubmit={load}>
+          <input
+            autoFocus
+            aria-label="MusicBrainz release link"
+            placeholder="https://musicbrainz.org/release/…"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+          />
+          <button className="action primary" disabled={sending || !link.trim()}>
+            {sending ? 'Requesting…' : 'Review'}
+          </button>
+          <button
+            type="button"
+            className="action"
+            disabled={sending}
+            onClick={() => {
+              setLink(undefined)
+              setError('')
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
       {error && <p className="problem">{error}</p>}
     </div>
   )

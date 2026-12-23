@@ -51,6 +51,9 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   with the worker. It refreshes the review and never imports, even when the
   new match is strong. Use it after a failed lookup, a changed source or an
   old skip.
+- **Use a release link** loads one MusicBrainz release that the search did not
+  offer. Paste its link or ID, compare it with your files, then import it. It
+  replaces the listed candidates until you match again.
 - **Ignore** hides an album until its audio files or `origin.yaml` change.
   **Defer for a week** also brings it back after seven days. Repeat attempts
   on the same files stay hidden, unless one leaves a partial import or an
