@@ -66,7 +66,7 @@ uv run --locked npm --prefix web --cache "$HOME/.cache/npm" test
 
 Every push to `main` is checked and published as `edge`. For a release, set the
 version of the worker package and commit it. Then push a tag with the same
-version, which publishes the image and the package.
+version, which publishes the image, the package and a GitHub release.
 
 ```bash
 uv version --project worker --bump minor

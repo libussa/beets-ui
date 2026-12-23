@@ -27,7 +27,7 @@ The demo uses invented albums and needs no Beets. Open
 [localhost:8000](http://localhost:8000).
 
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000 -e BEETS_UI_DEMO=1 ghcr.io/libussa/beets-ui:edge
+docker run --rm -p 127.0.0.1:8000:8000 -e BEETS_UI_DEMO=1 ghcr.io/libussa/beets-ui
 ```
 
 ## How it works
@@ -51,7 +51,7 @@ music and its database. The UI has access to neither.
 
 You need Docker Compose 2.24 or newer. The example runs the
 [LinuxServer image](https://docs.linuxserver.io/images/docker-beets/) of Beets.
-There is no release yet, so it follows the main branch.
+The UI and the plugins are released together, so update both at once.
 
 1. Create a folder with [compose.yaml](compose.yaml) and these folders. Both
    containers run as user 1000, which must own them.

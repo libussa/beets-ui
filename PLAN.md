@@ -249,7 +249,7 @@ Make the repository fit to publish, build and update without this bench.
 4. **GitHub** — **Done.** Run every
    check on each change, publish the UI image to ghcr.io, and let Dependabot
    propose grouped updates.
-5. **PyPI** — **Packaged and checked**, not published yet. Publish the Beets
+5. **PyPI** — **Done.** Publish the Beets
    plugins as a package, so that `pip install` replaces copying files. They
    rely on Beets internals, so the package states the Beets version it was
    tested with.
