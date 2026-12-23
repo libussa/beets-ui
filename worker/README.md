@@ -255,9 +255,13 @@ nothing else. The folder must be inside `downloads`. An album in it that has no
 report and no place in Beets' history is queued at once, and imported like one
 that the worker found itself, as the next section says.
 
-It answers 202 with the attempt, and 409 with `already_known`, `no_album`,
-`no_folder` or `outside_downloads`. Sending it twice is safe. During a pause the
-download waits as `waiting`, also across a restart. A single file is no album.
+It answers 202 with the attempt, or the first one when the folder holds several
+albums. When all of it is known it answers 200 without one. Otherwise it answers
+409 with `no_album`, `no_folder` or `outside_downloads`. Sending it twice is
+safe. A single file is no album.
+
+During a pause the download waits as `waiting`, also across a restart. If its
+music changed by the time it is queued, it waits for the user instead.
 
 ## Watch for new downloads
 

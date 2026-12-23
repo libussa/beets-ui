@@ -170,7 +170,10 @@ def handler(worker, token, limited=None):
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
             try:
-                self.reply(202, attempt=actions[operation](*given))
+                attempt = actions[operation](*given)
+                # A client that announces a known download did nothing wrong.
+                known = operation == "import" and not attempt
+                self.reply(200 if known else 202, attempt=attempt)
             except Refused as error:
                 self.reply(409, error=str(error))
             except OSError:

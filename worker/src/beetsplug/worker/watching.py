@@ -5,6 +5,7 @@ reported. The folders themselves are the list of what is new since, so nothing
 that lands while the worker is down is lost.
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -14,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from beets import logging
-from beetsplug.inbox import FEED, discs, emit, publish, source_data
+from beetsplug.inbox import AUDIO, FEED, discs, emit, publish, source_data
 from beetsplug.worker import missed
 from beetsplug.worker.jobs import Refused, attempts, covers, folders
 
@@ -41,6 +42,14 @@ def grouped(paths):
     """The discs of an album, and every folder an import of it would read."""
     whole = [str(folder) for folder in discs(paths[0])]
     return whole, {*whole, *map(str, paths)}
+
+
+def music(paths):
+    """What tells the music in these folders from any other put in its place."""
+    files = [file for path in sorted(paths) for file in sorted(Path(path).iterdir())]
+    stats = [(str(f), f.stat()) for f in files if f.suffix.lower() in AUDIO]
+    facts = [(name, stat.st_size, stat.st_mtime_ns) for name, stat in stats]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
 def baseline():
@@ -166,20 +175,21 @@ class Watcher:
             known |= covered
         return new | {job["source"] for job in waiting()}
 
-    def add(self, whole, covered, found, announced=False):
+    def add(self, whole, covered, found, announced=None):
         """Let one download wait for its import, unless it is known by now."""
         with self.worker.deciding:
             if covered & self.worker.known():
                 return None
             job = {"id": uuid4().hex, "source": whole[0], "history": [], **found}
             job |= {"folders": whole, "covers": sorted(covered), "watched": True}
-            job["announced"] = announced
+            job["announced"] = announced  # What the music was then
             emit(job, "waiting")
             return job["id"]
 
     def announce(self, folder):
         """Take a download that a client says is finished, without waiting for it
-        to settle. What was reported before stays with the user."""
+        to settle. What was reported before stays with the user. Returns the first
+        attempt, or None when all of it is known."""
         path = Path(os.path.normpath(folder))
         roots = [Path(root) for root in self.worker.downloads]
         inside = any(
@@ -190,26 +200,26 @@ class Watcher:
             raise Refused("outside_downloads")
         if not path.is_dir():
             raise Refused("no_folder")
-        taken, found = None, False
+        taken, found = [], False
         for paths, audio in missed.within(path):
             found = True
             whole, covered = grouped(paths)
+            now = music(covered)
             with self.worker.deciding:
                 early = [job for job in waiting() if covers(job) & covered]
                 for job in early:
-                    publish(job["id"] + ".json", {**job, "announced": True})
-                    taken = taken or job["id"]
+                    publish(job["id"] + ".json", {**job, "announced": now})
+                    taken.append(job["id"])
             if early:
                 continue
             items = missed.read_all(audio)
             data = source_data([*map(Path, whole)], items) if items else {}
-            taken = taken or self.add(whole, covered, data, announced=True)
+            if key := self.add(whole, covered, data, announced=now):
+                taken.append(key)
         if not found:
             raise Refused("no_album")
-        if not taken:
-            raise Refused("already_known")
         self.announced.set()
-        return taken
+        return taken[0] if taken else None
 
     def queue(self, ready):
         """Queue one download at a time, so requests of the user come between."""
@@ -223,10 +233,13 @@ class Watcher:
             if not all(Path(folder).is_dir() for folder in folders(job)):
                 emit(job, "needs_review", "source_missing")
                 continue
-            if job["announced"]:
-                self.worker.begin(job)
-                continue
             try:
+                if job["announced"]:
+                    if music(covers(job)) == job["announced"]:
+                        self.worker.begin(job)
+                    else:  # Nobody said that this is finished.
+                        emit(job, "needs_review", "source_changed")
+                    continue
                 if not self.still(job["source"], covers(job)):
                     continue
             except OSError:

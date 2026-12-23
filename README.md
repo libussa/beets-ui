@@ -139,11 +139,14 @@ program on torrent finished* to `sh /config/import.sh "%F"`.
 ```sh
 #!/bin/sh
 # The folder as the client sees it, then as Beets does.
-curl -sS --retry 5 --retry-connrefused \
+curl -sS --fail-with-body --retry 5 --retry-connrefused \
   -H "Authorization: Bearer TOKEN" \
   --data-urlencode "folder=/downloads/${1#/path/in/the/client/}" \
   http://beets:8338/import
 ```
+
+It prints what is wrong and exits with an error when the worker refuses the
+folder or the token. A folder that is known already is no error.
 
 A download that finishes while the worker is down for longer is reported later,
 as one that was never imported.

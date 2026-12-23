@@ -69,6 +69,7 @@ parts = {
     "watch": [
         *("Old", "New", "Named", "Weak", "Down", "Grows", "Later", "Killed", "Paused"),
         *("Disc CD1", "Disc CD2", "Off", "Sooner", "Told é+&", "Wait"),
+        *("One", "Two", "Trade"),
     ],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
@@ -2167,7 +2168,7 @@ def watching():
     assert result("Off")[:2] == ("needs_review", "missed")
 
     # Announcing works without it, for new albums in the download folders only.
-    assert announce("Off") == (409, "already_known")
+    assert announce("Off") == (200, None)
     assert announce("Nowhere") == (409, "no_folder")
     assert announce("Off/1.flac") == (409, "no_folder")
     for folder in ("", "..", "../plugins", "/music"):
@@ -2182,10 +2183,24 @@ def watching():
     status, attempt = announce("Told é+&")
     assert status == 202
     assert outcome(attempt)[0] == "imported"
-    assert announce("Told é+&") == (409, "already_known")
+    assert announce("Told é+&") == (200, None)
+    # A download can hold several albums.
+    (root / "Box").mkdir()
+    for name in ("One", "Two"):
+        source(name)
+        (root / name).rename(root / "Box" / name)
+    assert announce("Box")[0] == 202
+    assert [result(name)[0] for name in ("One", "Two")] == ["imported"] * 2
     # One announced during a pause is not forgotten when the worker stops.
     assert post("x", None, operation="pause", paused=True) == (202, None)
     source("Wait")
+    # Nobody said that what takes the place of another is finished.
+    source("Trade")
+    assert announce("Trade")[0] == 202
+    for path in (root / "Trade").glob("*.flac"):
+        tags = FLAC(path)
+        tags["comment"] = "Another" * 2000
+        tags.save()
     status, attempt = announce("Wait")
     assert status == 202 and announce("Wait") == (202, attempt)
     worker.send_signal(signal.SIGTERM)
@@ -2195,6 +2210,7 @@ def watching():
     assert [s["status"] for s in jobs("Wait")[-1]["history"]] == ["waiting"]
     assert post("x", None, operation="pause", paused=False) == (202, None)
     assert outcome(attempt)[0] == "imported"
+    assert result("Trade")[:2] == ("needs_review", "source_changed")
     downloads = {
         path: value
         for path, value in file_hashes(root).items()
