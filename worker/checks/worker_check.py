@@ -1664,6 +1664,12 @@ def missing():
     save()
     job = arrived("Pair CD1")
     assert [Path(f).name for f in job["folders"]] == ["Pair CD1", "Pair CD2"]
+    shutil.copytree(root / "Pair CD2", root / "Pair CD3")  # Lands later
+    deadline = time.monotonic() + 20
+    while len(jobs("Pair CD1")) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    assert len(jobs("Pair CD1")[-1]["folders"]) == 3
     shutil.copytree(root / "Seen", root / "Again")
     for path in (root / "Again").glob("*.flac"):
         tags = FLAC(path)
@@ -1704,7 +1710,7 @@ def missing():
     worker = start()
     time.sleep(5)
     names = ("Seen", "Alone", "Pair CD1", "Pair CD2", "Again", "Fresh")
-    assert [len(jobs(name)) for name in names] == [2, 1, 1, 0, 1, 1]
+    assert [len(jobs(name)) for name in names] == [2, 1, 2, 0, 1, 1]
     for name in ("Notes", "Broken", "Link", "downloads", "loose.flac"):
         assert not jobs(name)
     status, reason, _ = retry(jobs("Alone")[-1]["id"])

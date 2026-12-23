@@ -39,10 +39,18 @@ def albums(downloads):
                 yield folders, audio
 
 
+def reported(folders, audio, known):
+    """Whether an album is known as a whole. A disc can land after the others."""
+    found = [folder for folder in folders if str(folder) in known]
+    return bool(found) and all(
+        any(path.is_relative_to(folder) for folder in found) for path in audio
+    )
+
+
 def find(downloads, known, age):
     """Albums that are not known and have been still for a while."""
     for folders, audio in albums(downloads):
-        if known & {*map(str, folders)}:
+        if reported(folders, audio, known):
             continue
         try:
             if time.time() - changed(folders + audio) >= age:

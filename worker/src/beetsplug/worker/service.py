@@ -452,8 +452,8 @@ class Worker:
         reports = [missed.describe(albums, *download) for download in found]
         with self.idle():  # An import that is running may have one of these.
             taken = known()
-            for job in filter(None, reports):
-                if not taken & covers(job):
+            for job, download in zip(reports, found, strict=True):
+                if job and not missed.reported(*download, taken):
                     missed.report(job)
 
     def watch(self):
