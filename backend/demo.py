@@ -583,6 +583,7 @@ def scan(albums):
                 ("edition", albums[4:6], {"edition": "Deluxe Edition"}),
             )
         ],
+        "switchable": [a.model_dump() for a in albums if a.id == DISCOGS],
         "loose": [],
         "unknown": 1,
         "folders": [

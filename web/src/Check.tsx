@@ -19,6 +19,7 @@ type Result = {
   tracks: number
   findings: Finding[]
   duplicates?: Group[] // Absent from older results
+  switchable?: Album[] | null // Null when MusicBrainz did not answer
   loose: string[]
   unknown: number
   folders: Stray[]
@@ -72,8 +73,8 @@ function Section<T>({
   )
 }
 
-function row(what: (album: Finding) => string) {
-  return (album: Finding) => (
+function row<T extends Album>(what: (album: T) => string) {
+  return (album: T) => (
     <button key={album.id} onClick={() => (location.hash = 'library/check/' + album.id)}>
       <Art item={album} />
       <span className="identity">
@@ -167,6 +168,17 @@ function Findings({ result, changed }: { result: Result; changed: string }) {
           found={result.duplicates}
           row={(group) => <Same key={group.reason + group.albums[0].id} group={group} changed={changed} />}
         />
+      )}
+      {result.switchable && (
+        <Section
+          name="Discogs albums also on MusicBrainz"
+          note="Albums with metadata from Discogs whose release MusicBrainz links to. Open one and choose “Update metadata” to switch it. Others may be there without a link."
+          found={result.switchable}
+          row={row(() => 'Can be switched to MusicBrainz')}
+        />
+      )}
+      {result.switchable === null && (
+        <p className="note">MusicBrainz did not answer, so albums from Discogs were not looked up there.</p>
       )}
       <Section
         name="Missing covers"

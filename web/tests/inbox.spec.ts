@@ -134,6 +134,9 @@ test('scan the library, then open an album from the findings', async ({ page }) 
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/#library\/check$/)
   await expect(row).toBeVisible()
+  await page.getByText('Discogs albums also on MusicBrainz').click()
+  await page.getByRole('button', { name: /Can be switched to MusicBrainz/ }).click()
+  await expect(page).toHaveURL(/#library\/check\/689$/)
 })
 
 test('call two albums the same release only when one provider says so', async ({ page }) => {

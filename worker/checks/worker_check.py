@@ -1082,6 +1082,9 @@ def scanning():
     add("Green", one, album="Self", mb_releasegroupid=key)
     add("Name 1", one, album="L\u00e9 Nom!", mb_albumid="103", mb_releasegroupid="0")
     add("Name 2", one, album="le nom", albumartist="a.", mb_albumid="103")
+    add("Press 4", one, mb_albumid="104", data_source="Discogs")
+    catalog["links"] = {"101": key}
+    save()
     lib.add(Item(title="Single", path=b"/music/single.mp3"))
     # Beside an album, a log belongs there and a second copy does not.
     for name in ("Whole/rip.log", "Whole/Scans/back.jpg", "Whole/1-1 (1).mp3"):
@@ -1130,7 +1133,8 @@ def scanning():
         )
     }
     assert result["loose"] == ["single.mp3"] and result["unknown"] == 2
-    assert result["beside"] == 3 and result["albums"] == 21
+    assert result["beside"] == 3 and result["albums"] == 22
+    assert [a["title"] for a in result["switchable"]] == ["Press 1", "Press 3"]
     assert [
         (g["reason"], [a["title"] for a in g["albums"]]) for g in result["duplicates"]
     ] == [
@@ -1147,6 +1151,11 @@ def scanning():
         ("Empty", 0, 1, 4),
     ]
     assert snapshot(config / "test.db", Path("/music")) == before
+
+    catalog["links"] = "error"
+    save()
+    result = look()["result"]
+    assert result["switchable"] is None and len(result["duplicates"]) == 4
 
     # An empty disk is not a library of lost albums. The last result stays.
     folders = list(Path("/music").iterdir())

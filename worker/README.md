@@ -366,6 +366,8 @@ still be working on them. The result is kept in the feed as `scan`.
   counts as the same when both albums have it from one provider. Copies of
   one release are a group of their own, and are listed again among the other
   editions of the album.
+- **Also on MusicBrainz** — Asks MusicBrainz which albums from Discogs it
+  links to, 50 in one request. The result has no list when it did not answer.
 - **Unused files** — Lists audio anywhere and all files in folders without an
   album. Other files beside an album are only counted. Hidden files and
   folders are skipped, and links to folders are not followed.

@@ -55,7 +55,8 @@ What each part of the UI does, and what it does to your files. See the
 - **Library check**, the last button in the Library toolbar, scans for missing
   files, incomplete albums, duplicate albums, missing covers and files that
   the library does not use. Open a duplicate to compare both albums side by
-  side, then open the one to delete. A scan changes nothing. The last result stays until you scan again,
+  side, then open the one to delete. It also lists the albums from Discogs
+  whose release MusicBrainz links to. A scan changes nothing. The last result stays until you scan again,
   so an album you have since fixed is still listed.
 - **Repairs** appear in the details of an album that lacks something.
   **Fetch a cover** lets Beets look for one with its fetchart plugin.

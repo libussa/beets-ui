@@ -12,6 +12,7 @@ from threading import Lock, Thread
 from uuid import UUID
 
 from beets import logging
+from beets.metadata_plugins import get_metadata_source
 from beetsplug.inbox import AUDIO, FEED, now, publish
 from beetsplug.worker.library import (
     ALBUMS,
@@ -24,6 +25,7 @@ from beetsplug.worker.library import (
     size,
     summary,
 )
+from beetsplug.worker.refresh import linked
 
 log = logging.getLogger("beets")
 RESULT = "scan"  # Without .json, as it is no import report
@@ -147,6 +149,24 @@ def duplicates(albums):
     return result
 
 
+def switchable(albums):
+    """Albums from Discogs whose release MusicBrainz has too, by its own links.
+    None when MusicBrainz did not answer."""
+    numbered = [
+        row
+        for row in albums
+        if provider(row) == "Discogs" and (row["mb_albumid"] or "").isdecimal()
+    ]
+    if not numbered or not get_metadata_source("MusicBrainz"):
+        return []
+    try:
+        found = linked(sorted({row["mb_albumid"] for row in numbered}))
+    except Exception as error:  # noqa: BLE001 - the rest of the result still counts
+        log.warning(f"Could not ask MusicBrainz ({type(error).__name__})")
+        return None
+    return [row for row in numbered if row["mb_albumid"] in found]
+
+
 def absent_files(lib, items, files):
     """Tracks whose file is gone, also by the time all others were checked."""
 
@@ -259,7 +279,12 @@ def scan(lib, age):
                     "art": art,
                 }
             )
-    found.sort(key=lambda a: (a["artist"].lower(), a["year"] or 0, a["title"].lower()))
+
+    def order(album):
+        return album["artist"].lower(), album["year"] or 0, album["title"].lower()
+
+    found.sort(key=order)
+    better = switchable(albums)
     return {
         "at": now(),
         "seconds": round(time.monotonic() - began, 1),
@@ -276,6 +301,7 @@ def scan(lib, age):
             }
             for reason, group in duplicates(albums)
         ],
+        "switchable": better and sorted(map(describe, better), key=order),
         "loose": lost[None],  # Missing files of tracks without an album
         "unknown": unknown,  # Albums without a track total
         "folders": folders[:LISTED],
