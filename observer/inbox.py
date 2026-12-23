@@ -352,7 +352,11 @@ class LookupErrors(logging.Handler):
     def emit(self, record):
         # A log record has no task ID. Never attribute overlapping searches,
         # and never retain the log message or provider response.
-        if record.module == "metadata_plugins" and len(self.active) == 1:
+        source = next(iter(getattr(record.msg, "args", ())), None)
+        source = getattr(source, "data_source", source)
+        # Another provider that fails takes nothing from what MusicBrainz said.
+        ours = record.module == "metadata_plugins" and source == "MusicBrainz"
+        if ours and len(self.active) == 1:
             task = next(iter(self.active), None)
             if task is not None:
                 self.active[task] = True

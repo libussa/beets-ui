@@ -65,9 +65,9 @@ times. It is a change hint, unsuitable for authorizing actions. Only an
 `album_imported` callback with its own task's album supplies a receipt.
 Duplicate skips are identified on the final import event, with a fresh
 lookup of matching library IDs. Stock Beets can log provider errors and
-still exit successfully. With one lookup active, a Beets 2.15 metadata
-plugin error followed by a skip with no MusicBrainz candidates is recorded
-as a provider failure. Candidates of other providers stay visible. The
+still exit successfully. With one lookup active, a Beets 2.15 error
+from MusicBrainz followed by a skip with none of its candidates is recorded
+as a provider failure. An error of another provider is not. Candidates of other providers stay visible. The
 observer retains no log text. When the evidence is
 ambiguous, empty results leave provider status unknown.
 

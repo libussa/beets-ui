@@ -43,6 +43,7 @@ longer["tracks"].append(
                 "Absent": [],
                 "Outage": "error",
                 "Partial": "error",
+                "Silent": [],
             },
             "releases": {
                 weak: release("Cloud"),
@@ -71,6 +72,8 @@ from beets.metadata_plugins import MetadataSourcePlugin
 class VinylPlugin(MetadataSourcePlugin):
     data_source = "Vinyl"
     def candidates(self, items, artist, album, va_likely):
+        if album == "Silent":
+            raise RuntimeError("controlled provider outage")
         if album == "Partial":
             tracks = [TrackInfo(title="Side", track_id="a", index=1, length=1)]
             yield AlbumInfo(
@@ -83,7 +86,7 @@ class VinylPlugin(MetadataSourcePlugin):
     def track_for_id(self, track_id):
         return None
 """)
-for name in ("Weak", "Exact", "Absent", "Outage", "Partial"):
+for name in ("Weak", "Exact", "Absent", "Outage", "Partial", "Silent"):
     source(name)
 # Three files. One candidate has two tracks, the other has three.
 shutil.copy("/downloads/Weak/2.flac", "/downloads/Weak/3.flac")
@@ -109,6 +112,7 @@ subprocess.run(
         "/downloads/Duplicate",
         "/downloads/Outage",
         "/downloads/Partial",
+        "/downloads/Silent",
         "/downloads/Absent",
     ],
     check=True,
@@ -161,6 +165,7 @@ assert jobs["Outage"]["history"][-1]["reason"] == "provider_failure"
 assert jobs["Partial"]["history"][-1]["reason"] == "provider_failure"
 assert [match["provider"] for match in jobs["Partial"]["candidates"]] == ["Vinyl"]
 assert jobs["Absent"]["history"][-1]["reason"] == "empty_results"
+assert jobs["Silent"]["history"][-1]["reason"] == "empty_results"
 assert jobs["Duplicate"]["duplicates"] == [album["id"]]
 assert jobs["Duplicate"]["history"][-1]["status"] == "duplicate"
 assert jobs["Exact"]["album_id"] == album["id"]
