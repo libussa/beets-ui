@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { attention, type Job, type State, labels, relative, timestamp, title, useFeed } from './data'
 import { Art, aside, Badge, description, JobDetails } from './Details'
+import { Removals } from './Delete'
 import { Dialog, Empty } from './Dialog'
 import { Library } from './Library'
 import './styles.css'
@@ -254,6 +255,7 @@ function Browser({ data, page, item }: { data: State; page: Page; item?: string 
               </select>
             </div>
           )}
+          {!inbox && data.removals.length > 0 && <Removals removals={data.removals} />}
           {visible.length === 0 && (
             <Empty
               search={query}
@@ -284,6 +286,7 @@ function Browser({ data, page, item }: { data: State; page: Page; item?: string 
           <aside className="detail panel" aria-label="Selected import" key={active.id}>
             <JobDetails
               job={active}
+              removals={data.removals}
               close={close}
               accepted={accepted}
               decided={() => decided(active)}
@@ -300,6 +303,7 @@ function Browser({ data, page, item }: { data: State; page: Page; item?: string 
         <Dialog close={close}>
           <JobDetails
             job={opened}
+            removals={data.removals}
             close={close}
             accepted={accepted}
             decided={() => decided(opened)}

@@ -3,12 +3,15 @@
 A read-only connection means that no request here can change the database.
 """
 
+import hashlib
+import json
 import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from beets import config
 from beetsplug.inbox import picture
 from unidecode import unidecode
 
@@ -114,11 +117,28 @@ def located(lib, path):
     return Path(os.fsdecode(lib.directory), os.fsdecode(path))
 
 
+def shown(path):
+    """A path as text. Old file names are not always valid UTF-8."""
+    return os.fsencode(path).decode("utf-8", "replace")
+
+
 def size(path):
     try:
         return path.stat().st_size
     except OSError:
         return None
+
+
+def revision(album, items, files):
+    """Changes with the album, its tracks or their files, or if the ID is reused."""
+    facts = [album["id"], album["added"], os.fsdecode(album["artpath"] or b"")]
+    for item, file in zip(items, files, strict=True):
+        try:
+            stat = file.stat()
+            facts += [item["id"], str(file), stat.st_size, stat.st_mtime_ns]
+        except OSError:
+            facts += [item["id"], str(file), None]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
 def details(lib, key):
@@ -133,7 +153,7 @@ def details(lib, key):
     files = [located(lib, item["path"]) for item in items]
     tracks = [
         {
-            "file": file.name,
+            "file": shown(file.name),
             "size": size(file),  # None when the file is missing
             **{
                 name: item[name] or None
@@ -151,9 +171,13 @@ def details(lib, key):
         "catalog": album["catalognum"] or None,
         "country": album["country"] or None,
         "discogs_id": album["discogs_albumid"] or None,
-        "folders": sorted({str(file.parent) for file in files}),
+        "folders": sorted({shown(file.parent) for file in files}),
         "size": sum(track["size"] or 0 for track in tracks),
         "items": tracks,
+        # What a request to delete the album must repeat.
+        "revision": revision(album, items, files),
+        # Beets then skips folders it imported before, even without this album.
+        "incremental": config["import"]["incremental"].get(bool),
     }
 
 

@@ -5,12 +5,14 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -47,6 +49,7 @@ parts = {
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
+    "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -112,7 +115,15 @@ class Crash(BeetsPlugin):
         self.register_listener("import_task_start", lambda task: self.at("start", task))
         self.register_listener("item_copied", lambda item: self.at("copy"))
         self.register_listener("import_task_choice", lambda task: self.at("choice", task))
+        self.register_listener("item_removed", self.removed)
         self.register_listener("import_task_files", lambda task: self.at("files", task))
+    def removed(self, item):
+        plan = Path("/config/crash")
+        if plan.exists() and plan.read_text() == "raise" and item.track == 2:
+            plan.unlink()
+            raise RuntimeError("controlled failure")
+        if item.track == 2:
+            self.at("removed")
     def at(self, stage, task=None):
         plan = Path("/config/crash")
         if plan.exists() and plan.read_text().split()[0] == stage:
@@ -210,6 +221,9 @@ if part == "retries":
     with (config / "config.yaml").open("a") as settings:
         settings.write("match: {ignored: missing_tracks}\n")
     releases[ids["Strong"]] = release("Strong")
+if part == "delete":
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("clutter: ['*.log']\n")
 if part == "automatic":
     catalog["search"] |= {"Back": "error", "Dead": "error", "Held": "error"}
     with (config / "config.yaml").open("a") as settings:
@@ -541,7 +555,7 @@ def hold(key, hold):
 def automatic():
     global worker
     held = jobs("Held")[-1]["id"]
-    assert hold(held, {"until": None}) == (200, None)
+    assert hold(held, {"until": None}) == (202, None)
     for bad in ({"until": "2026-01-01T00:00:00"}, {"until": 5}, {}, "x"):
         assert hold(held, bad) == (400, "invalid_request")
     assert hold("x", None) == (409, "unknown_job")
@@ -571,14 +585,14 @@ def automatic():
     # A held lookup waits past its time. A deferred one resumes at its end.
     assert [job["id"] for job in jobs("Held")] == [held]
     until = (datetime.now(UTC) + timedelta(seconds=3)).isoformat()
-    assert hold(held, {"until": until}) == (200, None)
+    assert hold(held, {"until": until}) == (202, None)
     deadline = time.monotonic() + 20
     while len(jobs("Held")) == 1 and time.monotonic() < deadline:
         time.sleep(0.2)
     resumed = jobs("Held")[1]
     assert resumed["history"][0]["at"] >= until and "hold" not in resumed
     outcome(resumed["id"])
-    assert hold(jobs("Held")[-1]["id"], {"until": None}) == (200, None)
+    assert hold(jobs("Held")[-1]["id"], {"until": None}) == (202, None)
 
     # A stale click gets the automatic attempt. A new request starts over.
     assert post(dead[0]["id"], None) == (202, dead[1]["id"])
@@ -680,6 +694,160 @@ def browsing():
     album.store()
     assert snapshot(config / "test.db") == before
     Path("/downloads/link").unlink()
+
+
+def delete(album, revision=None):
+    """Ask to delete an album as it is now, and wait for the outcome."""
+    revision = revision or get(f"albums/{album}")[1]["revision"]
+    request = {"album": album, "revision": revision}
+    return post(None, None, operation="delete", **request)
+
+
+def deleted(key):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        report = json.loads((feed / f"{key}.json").read_bytes())
+        if report["history"][-1]["status"] in ("deleted", "failed"):
+            return *report["history"][-1].values(), report
+        time.sleep(0.1)
+    raise AssertionError("No outcome")
+
+
+def deletion():
+    global worker
+    album = {name: accept(name)[2]["album_id"] for name in names}
+    folder = {
+        name: Path(get(f"albums/{album[name]}")[1]["folders"][0]) for name in names
+    }
+    everything = file_hashes(Path("/music"))
+
+    def remaining(*gone):
+        """The files that must survive when only these albums are deleted."""
+        dirs = [folder[name].relative_to("/music") for name in gone]
+        return {
+            path: value
+            for path, value in everything.items()
+            if not any(Path(os.fsdecode(path)).is_relative_to(d) for d in dirs)
+        }
+
+    # Another file in the folder stays and is named, whatever its name or the
+    # patterns that Beets would delete along with an empty folder.
+    log = Path(os.fsdecode(bytes(folder["Gone"]) + b"/rip\xe9.log"))
+    log.write_text("log")
+    status, key = delete(album["Gone"])
+    assert status == 202
+    status, reason, _, report = deleted(key)
+    assert (status, reason) == ("deleted", None), report
+    assert report["left"] == [str(folder["Gone"] / "rip\ufffd.log")]
+    log.unlink()
+    folder["Gone"].rmdir()
+    assert file_hashes(Path("/music")) == remaining("Gone")
+    assert get(f"albums/{album['Gone']}") == (404, "not_found") and albums() == 4
+    # The same request again gives the same answer. A new one has nothing to delete.
+    assert delete(album["Gone"], report["revision"]) == (202, key)
+    assert delete(album["Gone"], "other") == (409, "unknown_album")
+    # The watcher does not bring the download back.
+    reports = len(jobs("Gone"))
+    subprocess.run(["beet", "import", "-q", "/downloads/Gone"], check=True)
+    assert albums() == 4 and len(jobs("Gone")) == reports
+
+    # Changed since it was shown, before the request and while waiting for the lock.
+    old = get(f"albums/{album['Kept']}")[1]["revision"]
+    first, _ = sorted(folder["Kept"].iterdir())
+    os.utime(first, ns=(1, 1))
+    assert delete(album["Kept"], old) == (409, "album_changed")
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        key = delete(album["Kept"])[1]
+        os.utime(first, ns=(2, 2))
+    assert deleted(key)[:2] == ("failed", "album_changed")
+
+    # Paths that Beets would delete although they are not this album's own.
+    lib = Library(str(config / "test.db"), "/music")
+    item = lib.get_album(album["Kept"]).items()[0]
+    path = item.path
+    other = lib.get_album(album["Stuck"]).items()[0].path
+    Path("/music/link.flac").symlink_to("/downloads/Kept/1.flac")
+    Path("/music/alias").symlink_to(folder["Stuck"])
+    alias = b"/music/alias/" + os.path.basename(other)
+    for foreign, expected in (
+        (b"/downloads/Kept/1.flac", "outside_library"),
+        (b"/music/link.flac", "outside_library"),
+        (b"/music/../downloads/Kept/1.flac", "outside_library"),
+        (other, "shared_files"),
+        (alias, "shared_files"),
+    ):
+        item.path = foreign
+        item.store()
+        assert deleted(delete(album["Kept"])[1])[:2] == ("failed", expected)
+    Path("/music/link.flac").unlink()
+    Path("/music/alias").unlink()
+    item.path = path
+    item.store()
+    mine = json.loads((feed / f"{jobs('Kept')[0]['id']}.json").read_bytes())
+    fake = {**mine, "id": "f" * 32, "source": str(folder["Kept"]), "covers": []}
+    fake["folders"] = []
+    (feed / f"{'f' * 32}.json").write_text(json.dumps(fake))
+    assert deleted(delete(album["Kept"])[1])[:2] == ("failed", "source_in_library")
+    (feed / f"{'f' * 32}.json").unlink()
+    folder["Kept"].chmod(0o500)
+    assert deleted(delete(album["Kept"])[1])[:2] == ("failed", "not_writable")
+    folder["Kept"].chmod(0o700)
+    assert file_hashes(Path("/music")) == remaining("Gone") and albums() == 4
+
+    # Another program is writing to the library.
+    with closing(sqlite3.connect(config / "test.db")) as busy:
+        key = delete(album["Kept"])[1]
+        busy.execute("BEGIN IMMEDIATE")
+        assert deleted(key)[:2] == ("failed", "nothing_deleted")
+
+    # Killed or failed halfway. The album stays listed, so it can be deleted again.
+    for name, how in (("Killed", "removed"), ("Stuck", "raise"), ("Halted", "both")):
+        plan.write_text("removed both" if how == "both" else how)
+        key = delete(album[name])[1]
+        if how == "both":
+            assert worker.wait(20) == -signal.SIGKILL
+            worker = start()
+        status, reason, _, report = deleted(key)
+        assert (status, reason) == ("failed", "partial_delete"), report
+        assert len(report["left"]) == 1
+        found = get(f"albums/{album[name]}")[1]
+        assert [t["size"] is None for t in found["items"]] == [True, False]
+        assert deleted(delete(album[name])[1])[0] == "deleted"
+    assert file_hashes(Path("/music")) == remaining("Gone", "Killed", "Stuck", "Halted")
+
+    # Finished, but another album took the ID before a new worker could look.
+    key = delete(album["Kept"])[1]
+    path = feed / f"{key}.json"
+    report = deleted(key)[3]
+    assert report["history"][-1]["status"] == "deleted" and albums() == 0
+    lib.add_album([Item(album="Later", path=b"/music/later.flac")])
+    reused = lib.albums().get()
+    del report["history"][-1]
+    report |= {"album_id": reused.id, "added": 1, "files": [b"/music/no".hex()]}
+    path.write_text(json.dumps(report))
+    worker.kill()
+    worker.wait()
+    worker = start()
+    assert deleted(key)[0] == "deleted" and albums() == 1
+    # Nor does that album count as the one this download once became.
+    with closing(sqlite3.connect(config / "test.db")) as db, db:
+        db.execute("UPDATE items SET album_id = ?", [album["Kept"]])
+        new = [album["Kept"], ids["Kept"], time.time()]
+        db.execute("UPDATE albums SET id = ?, mb_albumid = ?, added = ?", new)
+    subprocess.run(["beet", "import", "-q", "-I", "/downloads/Kept"], check=True)
+    assert accept("Kept")[0] == "imported" and albums() == 2
+
+    # A request nobody started is not carried out after a restart.
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        key = delete(album["Kept"])[1]
+        worker.kill()
+        worker.wait()
+    worker = start()
+    assert deleted(key)[:2] == ("failed", "interrupted") and albums() == 2
+    for bad in ("1", True, None):
+        assert delete(bad, "x") == (400, "invalid_request")
 
 
 def lone(disc, *options):
@@ -888,6 +1056,7 @@ worker = start()
     "discs": siblings,
     "layouts": layouts,
     "library": browsing,
+    "delete": deletion,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

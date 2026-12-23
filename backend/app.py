@@ -15,7 +15,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, Field, PositiveInt
 from pydantic_core import to_jsonable_python
 
 from . import demo
@@ -28,6 +28,7 @@ DEFER = timedelta(days=7)
 async def lifespan(app):
     if os.getenv("BEETS_UI_DEMO") == "1":
         *app.state.demo, app.state.decisions = demo.demo()
+        app.state.removals = []
         app.state.data = state(*app.state.demo, demo=True)
         app.state.decide = partial(remember, app.state.decisions)
         app.state.revision = 1
@@ -119,6 +120,10 @@ class Retry(BaseModel):
 
 class Decide(BaseModel):
     choice: Literal["ignored", "deferred"] | None
+
+
+class Delete(BaseModel):
+    revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
 JobId = Annotated[str, PathParam(pattern=r"^[\w-]{1,80}$")]
@@ -240,6 +245,19 @@ async def album(album: PositiveInt):
     return (await read_library(f"albums/{album}")).json()
 
 
+@app.post(
+    "/api/library/{album}/delete", status_code=202, dependencies=[Depends(same_site)]
+)
+async def delete(album: PositiveInt, body: Delete):
+    """Delete the album as it was shown. The worker refuses if it has changed."""
+    if app.state.data["demo"]:
+        return {"attempt": demo_delete(album)}
+    if not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    request = {"album": album, "revision": body.revision}
+    return {"attempt": (await call_worker("delete", request))["attempt"]}
+
+
 @app.get("/api/library/{album}/art")
 async def album_art(album: PositiveInt):
     response = await read_library(f"albums/{album}/art")
@@ -253,11 +271,32 @@ async def album_art(album: PositiveInt):
     return Response(response.content, media_type=kind, headers=headers)
 
 
+def demo_delete(album):
+    jobs, snapshot = app.state.demo
+    removal = demo.delete(snapshot.albums, album)
+    if not removal:
+        raise HTTPException(409, "unknown_album")
+    removals = [*app.state.removals, removal]
+    app.state.removals = removals
+
+    def refresh():
+        app.state.data = state(jobs, snapshot, demo=True, removals=app.state.removals)
+        app.state.revision += 1
+
+    def finish():
+        demo.deleted(snapshot.albums, removal)
+        refresh()
+
+    refresh()
+    asyncio.get_running_loop().call_later(2, finish)
+    return removal.id
+
+
 def demo_request(operation, job, release):
     jobs, snapshot = app.state.demo
 
     def refresh():
-        app.state.data = state(jobs, snapshot, demo=True)
+        app.state.data = state(jobs, snapshot, demo=True, removals=app.state.removals)
         app.state.revision += 1
 
     def finish():

@@ -152,6 +152,24 @@ class Job(Metadata):
         return self
 
 
+class RemovalStep(BaseModel):
+    at: AwareDatetime
+    status: Literal["queued", "deleting", "deleted", "failed"]
+    reason: str | None = None
+
+
+class Removal(Metadata):
+    """A request to delete one album, and what became of it."""
+
+    id: str
+    album_id: PositiveInt
+    size: int
+    folders: list[str]
+    # Files still there. Beets does not track the ones left by a success.
+    left: list[str] = []
+    history: list[RemovalStep] = Field(min_length=1)
+
+
 class Snapshot(BaseModel):
     at: AwareDatetime
     albums: list[Album]
@@ -202,7 +220,7 @@ def holds(rows):
             yield row["id"], hold
 
 
-def state(jobs, snapshot, errors=0, demo=False):
+def state(jobs, snapshot, errors=0, demo=False, removals=()):
     albums = snapshot.albums if snapshot else []
     # Historical skips have no reliable time. They never supersede observed tasks.
     jobs = sorted(
@@ -235,6 +253,14 @@ def state(jobs, snapshot, errors=0, demo=False):
     return {
         "jobs": results,
         "albums": albums,
+        "removals": sorted(
+            (
+                {**removal.model_dump(), **removal.history[-1].model_dump()}
+                for removal in removals
+            ),
+            key=lambda removal: removal["at"],
+            reverse=True,
+        ),
         "demo": demo,
         "health": {
             "last_event": jobs[0].history[-1].at if jobs else None,
@@ -304,6 +330,9 @@ class Store:
                     body = path.read_bytes()
                     if path.name == "library.json":
                         Snapshot.model_validate_json(body)
+                    elif path.name.startswith("delete-"):
+                        if Removal.model_validate_json(body).id != path.stem:
+                            raise ValueError
                     elif Job.model_validate_json(body).id != path.stem:
                         raise ValueError
                 except (ValueError, OSError):
@@ -315,14 +344,17 @@ class Store:
                 changes[path.name] = stamp
         if changes or errors != self.errors:
             jobs = []
+            removals = []
             snapshot = None
             for name, body in self.db.execute(
                 "SELECT name, body FROM reports ORDER BY name"
             ):
                 if name == "library.json":
                     snapshot = Snapshot.model_validate_json(body)
+                elif name.startswith("delete-"):
+                    removals.append(Removal.model_validate_json(body))
                 else:
                     jobs.append(Job.model_validate_json(body))
-            self.data = state(jobs, snapshot, errors)
+            self.data = state(jobs, snapshot, errors, removals=removals)
             self.stamps.update(changes)
             self.errors = errors

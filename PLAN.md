@@ -9,7 +9,7 @@ jobs.
 See the [run instructions](README.md), [observer notes](backend/README.md)
 and [proof results](proof/README.md). v0.2 and
 [v0.2.1](#v021--integrate-and-validate) are complete there too.
-[v0.3](#v03--browse-and-delete-first-complete-release) is next. No live
+[v0.3](#v03--browse-and-delete-first-complete-release) followed. No live
 integration has been deployed.
 
 ## Milestone 1 — Prove the Beets integration
@@ -184,7 +184,12 @@ only been exercised with demo data.
 **Done on the bench** — The library view with covers and list, search, a
 format filter and recent additions first. Album details with tracks,
 quality, size, folders and links to and from the import. It replaces the
-separate view of recent additions. **Next** — Deletion.
+separate view of recent additions.
+
+Deleting an album after confirmation, [verified](observer/worker_check.py)
+against changed albums, shared and foreign files, failures and kills
+halfway. Beets' incremental history keeps the download dismissed. Extra
+files such as logs are reported, not deleted.
 
 - Add **Library** with artwork grid and compact list, artist/album/track
   search, filters and configurable last X albums sorted by `added-`, then

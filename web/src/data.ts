@@ -30,6 +30,8 @@ export type AlbumDetails = Album & {
   discogs_id: number | null
   folders: string[]
   size: number
+  revision: string
+  incremental: boolean
   items: {
     file: string
     size: number | null
@@ -94,11 +96,22 @@ export type Job = Metadata &
     as_is: { artist: string; title: string; mixed: boolean; unread: number } | null
     set_aside?: { choice: Choice; until: string | null }
   }
+export type Removal = Metadata & {
+  id: string
+  album_id: number
+  size: number
+  folders: string[]
+  left: string[]
+  status: 'queued' | 'deleting' | 'deleted' | 'failed'
+  reason: string | null
+  at: string
+}
 export type State = {
   demo: boolean
   actions: boolean
   jobs: Job[]
   albums: Album[]
+  removals: Removal[]
   health: { last_event: string | null; last_snapshot: string | null; errors: number }
 }
 
@@ -163,7 +176,16 @@ export function timestamp(iso: string | null) {
 export function attention(job: Job) {
   return ['needs_review', 'duplicate', 'failed'].includes(job.status)
 }
-export function title(item: Job | Album) {
+/** The request that deleted the album an import added. Beets can use its ID again. */
+export function deletion(job: Job, removals: Removal[]) {
+  return removals.find(
+    (r) => r.album_id === job.album_id && r.status === 'deleted' && Date.parse(r.at) >= Date.parse(job.updated || ''),
+  )
+}
+export function megabytes(bytes: number) {
+  return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
+}
+export function title(item: Job | Album | Removal) {
   return item.title || ('source' in item && item.source.split('/').pop()) || 'Untitled'
 }
 export function summary(item: Job | Album) {

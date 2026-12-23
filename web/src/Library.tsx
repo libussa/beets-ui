@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, ChevronRight, Files, Grid2X2, List, Search, X } from 'lucide-react'
-import { type Album, type AlbumDetails, type Job, relative, type State, timestamp, title } from './data'
+import { type Album, type AlbumDetails, type Job, megabytes, relative, type State, timestamp, title } from './data'
+import { Delete, Removed } from './Delete'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
 
@@ -30,7 +31,9 @@ export function Library({ data, album }: { data: State; album?: number }) {
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const search = useRef<HTMLInputElement>(null)
-  const event = data.health.last_event
+  const event = [data.health.last_event, data.removals[0]?.at].join()
+  const [deleting, setDeleting] = useState<string>()
+  const removal = data.removals.find((r) => r.id === deleting)
 
   useEffect(() => {
     if (!data.actions) return
@@ -134,6 +137,7 @@ export function Library({ data, album }: { data: State; album?: number }) {
           </button>
         </div>
       </div>
+      {removal && <Removed removal={removal} dismiss={() => setDeleting(undefined)} />}
       {!live && (
         <p className="requested" role="status">
           {data.actions
@@ -168,7 +172,7 @@ export function Library({ data, album }: { data: State; album?: number }) {
           Show more
         </button>
       )}
-      {album && <Opened key={album} id={album} data={data} />}
+      {album && <Opened key={album} id={album} data={data} deleting={setDeleting} />}
     </main>
   )
 }
@@ -177,9 +181,6 @@ function duration(seconds: number | null) {
   if (!seconds) return ''
   const whole = Math.round(seconds)
   return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
-}
-function megabytes(bytes: number) {
-  return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'
 }
 function quality(track: AlbumDetails['items'][number]) {
   // Depth is absent from lossy formats, where the bitrate says more.
@@ -198,7 +199,7 @@ function origin(jobs: Job[], album: Album) {
   return jobs.find((job) => job.album_id === album.id && Date.parse(job.updated || '') >= added - 1000)
 }
 
-function Opened({ id, data }: { id: number; data: State }) {
+function Opened({ id, data, deleting }: { id: number; data: State; deleting: (id: string) => void }) {
   const [album, setAlbum] = useState<AlbumDetails>()
   const [failed, setFailed] = useState(0)
   const snapshot = data.albums.find((item) => item.id === id)
@@ -251,6 +252,16 @@ function Opened({ id, data }: { id: number; data: State }) {
         </div>
       )}
       {album && <Tracks album={album} />}
+      {album && (
+        <Delete
+          album={album}
+          source={job ? (job.folders.length ? job.folders : [job.source]) : []}
+          requested={(request) => {
+            deleting(request)
+            close()
+          }}
+        />
+      )}
     </Dialog>
   )
 }

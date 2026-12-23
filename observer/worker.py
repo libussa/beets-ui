@@ -32,7 +32,7 @@ from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
-from beetsplug import library
+from beetsplug import library, removal
 from beetsplug.inbox import (
     FEED,
     as_is,
@@ -44,6 +44,7 @@ from beetsplug.inbox import (
     publish,
     release_id,
 )
+from beetsplug.removal import Refused
 from requests import RequestException
 
 log = logging.getLogger("beets")
@@ -88,8 +89,13 @@ def added(lib, job):
     if album := stamped(lib, job["id"]):
         return album
     album = job.get("album_id") and lib.get_album(job["album_id"])
-    # The ID of a removed album can be used again.
-    same = album and (album.mb_albumid or None) == job["release_id"]
+    # The ID of a removed album can be used again, by one added later.
+    ended = datetime.fromisoformat(job["history"][-1]["at"]).timestamp()
+    same = (
+        album
+        and (album.mb_albumid or None) == job["release_id"]
+        and album.added <= ended
+    )
     return album if same else None
 
 
@@ -211,8 +217,15 @@ class ReviewSession(ImportSession):
 
 
 def run(lib, key):
-    """Import or match one queued attempt. Runs in its own process, holding the lock."""
+    """Handle one queued request. Runs in its own process, holding the lock."""
     fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if key.startswith(removal.PREFIX):
+        return removal.run(lib, key, {f for job in attempts() for f in covers(job)})
+    bring(lib, key)
+
+
+def bring(lib, key):
+    """Import or match one attempt."""
     job = read(key)
     # An album from an earlier attempt may no longer look like this one.
     for earlier in attempts():
@@ -330,10 +343,6 @@ def settle(lib, key):
         emit(job, "failed", "partial_import", duplicates=[album.id])
 
 
-class Refused(Exception):
-    pass
-
-
 def lookup_failed(job):
     """A failed import the user confirmed does not count. It keeps its review."""
     reason = job["history"][-1]["reason"]
@@ -357,7 +366,7 @@ class Worker:
             job["id"]
             for job in attempts()
             if "request" in job and job["history"][-1]["status"] not in SETTLED
-        ]
+        ] + removal.unfinished()
 
     def stop(self, *_):
         self.stopping = True
@@ -411,6 +420,13 @@ class Worker:
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
+
+    def delete(self, album, revision):
+        with self.deciding:
+            key, new = removal.prepare(self.lib, album, revision)
+            if new:
+                self.queue.put(key)
+            return key
 
     def hold(self, key, hold):
         """Hold back automatic retries, until a time or for good, or release them."""
@@ -495,8 +511,9 @@ class Worker:
 
     def settle(self, key):
         """One attempt must never stop the worker from serving the others."""
+        deletion = key.startswith(removal.PREFIX)
         try:
-            settle(self.lib, key)
+            (removal.settle if deletion else settle)(self.lib, key)
         except Exception as error:  # noqa: BLE001
             log.error(f"Could not settle {key} ({type(error).__name__})")
             emit(read(key), "failed", "outcome_unknown")
@@ -518,12 +535,13 @@ class Worker:
                     [*command, "--run", key],
                     env={**os.environ, "BEETS_UI_LOCK_FD": str(fd)},
                     pass_fds=[fd],
+                    stdin=subprocess.DEVNULL,  # Nobody can answer a plugin.
                     start_new_session=True,
                     check=False,
                 )
                 self.settle(key)
             job = read(key)
-            if job["retries"] and lookup_failed(job):
+            if job.get("retries") and lookup_failed(job):
                 # The provider may be down for every album, so do not try them all.
                 self.paused = time.time() + self.delays[0].total_seconds()
 
@@ -560,9 +578,17 @@ def handler(worker, token):
             try:
                 size = int(self.headers.get("Content-Length", 0))
                 operation = self.path.removeprefix("/")
-                if operation not in (*DECISIONS, "hold") or not 0 < size < 1024:
+                if (
+                    operation not in (*DECISIONS, "hold", "delete")
+                    or not 0 < size < 1024
+                ):
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
+                if operation == "delete":
+                    album, revision = body["album"], body["revision"]
+                    if type(album) is not int or not isinstance(revision, str):
+                        raise TypeError
+                    return self.answer(worker.delete, album, revision)
                 key, release = body["job"], body.get("release")
                 if operation == "hold" and (hold := body["hold"]) is not None:
                     until = hold["until"]
@@ -575,11 +601,13 @@ def handler(worker, token):
                     release = str(UUID(release))
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
+            if operation == "hold":
+                return self.answer(worker.hold, key, hold)
+            self.answer(worker.request, operation, key, release)
+
+        def answer(self, action, *args):
             try:
-                if operation == "hold":
-                    worker.hold(key, hold)
-                    return self.reply(200)
-                self.reply(202, attempt=worker.request(operation, key, release))
+                self.reply(202, attempt=action(*args))
             except Refused as error:
                 self.reply(409, error=str(error))
 

@@ -73,14 +73,18 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   its tracks, quality, size and folder, and to see how it was imported. This
   reads the library through the worker. Without it, the page shows up to 24
   albums from the latest snapshot.
+- **Delete album**, at the end of an album's details, removes it from the
+  library and its files from disk, after you confirm. The original download
+  is not touched. Logs and other files that Beets does not track stay, and
+  are listed with the result. **Activity** keeps a list of deletions.
 
 The [Beets observer guide](backend/README.md) covers the report directory,
 snapshot command, optional watcher events and tests. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
 an existing Beets installation. The [worker guide](backend/README.md#import-a-reviewed-album)
-covers the lock, network and token it needs. Other review actions and
-deletion are future work in [PLAN.md](PLAN.md).
+covers the lock, network and token it needs. Comparing duplicates and
+library maintenance are future work in [PLAN.md](PLAN.md).
 
 ## Develop and test
 

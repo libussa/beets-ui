@@ -373,6 +373,44 @@ async def test_the_worker_catches_up_with_held_retries(monkeypatch, tmp_path, cl
 
 
 @pytest.mark.anyio
+async def test_deleting_needs_the_shown_revision(monkeypatch, tmp_path, client):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    monkeypatch.setenv("BEETS_UI_WORKER", "http://worker")
+    steps = [
+        {"status": status, "at": f"2026-01-0{day}T00:00:00Z"}
+        for day, status in enumerate(("queued", "deleting", "deleted"), 1)
+    ]
+    report = {"id": "delete-a", "album_id": 7, "size": 9, "folders": ["/music/A"]}
+    report |= {"left": ["/music/A/rip.log"], "history": steps}
+    (tmp_path / "delete-a.json").write_text(json.dumps(report))
+    seen = []
+
+    async def call(operation, body):
+        seen.append((operation, body))
+        return {"attempt": "delete-b"}
+
+    monkeypatch.setattr("backend.app.call_worker", call)
+    good = {"revision": "a" * 64}
+
+    async def post(album="7", body=good, site="1"):
+        url, headers = f"/api/library/{album}/delete", {"X-Beets-UI": site}
+        return (await client.post(url, json=body, headers=headers)).status_code
+
+    async with app.router.lifespan_context(app):
+        assert await post(site="") == 403
+        for bad in ({}, {"revision": "x"}):
+            assert await post(body=bad) == 422
+        assert await post("x") == 422 and not seen
+        assert await post() == 202
+        assert seen == [("delete", {"album": 7, **good})]
+        data = (await client.get("/api/state")).json()
+        [removal] = data["removals"]
+        assert (removal["status"], removal["left"]) == ("deleted", report["left"])
+        assert data["jobs"] == [] and data["health"]["errors"] == 0
+
+
+@pytest.mark.anyio
 async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, client):
     monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
     monkeypatch.delenv("BEETS_UI_WORKER", raising=False)

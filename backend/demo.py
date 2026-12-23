@@ -4,7 +4,19 @@ import unicodedata
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from .state import Album, AsIs, Candidate, Decision, Job, Snapshot, Step, Tags, Track
+from .state import (
+    Album,
+    AsIs,
+    Candidate,
+    Decision,
+    Job,
+    Removal,
+    RemovalStep,
+    Snapshot,
+    Step,
+    Tags,
+    Track,
+)
 
 RECORDS = [
     ("Mira Vale", "Soft Geometry"),
@@ -396,4 +408,20 @@ def details(albums, key):
         "folders": [f"/music/{album.artist}/{album.year} {album.title}"],
         "size": sum(item["size"] for item in items),
         "items": items,
+        "revision": f"{key:064x}",
+        "incremental": True,
     }
+
+
+def delete(albums, key):
+    found = details(albums, key)
+    return found and Removal(
+        **found | {"id": f"delete-{key}", "album_id": key},
+        history=[RemovalStep(at=datetime.now(UTC), status="queued")],
+    )
+
+
+def deleted(albums, removal):
+    albums[:] = [album for album in albums if album.id != removal.album_id]
+    removal.left = [removal.folders[0] + "/rip.log"]
+    removal.history.append(RemovalStep(at=datetime.now(UTC), status="deleted"))

@@ -221,6 +221,32 @@ tracks took under half a second on the bench.
 
 An album whose import is still running can already be listed.
 
+## Delete an album
+
+`POST /delete` takes `{"album": ID, "revision": HASH}`. The hash comes from
+the album's details and covers its tracks, paths, sizes and modification
+times. [removal.py](../observer/removal.py) checks it again under the lock,
+so an album that changed since you saw it is not deleted.
+
+Beets then removes it, like `beet remove -a -d id:ID`. That deletes any file
+the library names, so the worker first refuses when a file resolves outside
+the music directory, is inside a reported download, belongs to another album
+or cannot be deleted. It never deletes a folder that still holds other
+files. It cannot recognize a download inside the music directory that was
+never reported.
+
+If deleting stops halfway, the album stays in the library with the files it
+lost shown as missing. Delete it again to finish. A request that had not
+started when the worker stopped is not carried out later.
+
+With `import.incremental`, Beets skips a folder it imported before, even once
+the album is gone. Without it, the watcher can import the download again. To
+bring an album back, run this under the lock.
+
+```bash
+beet import -I /downloads/ALBUM
+```
+
 ## API and limits
 
 The UI process defaults to `.bench/feed`, `.bench/ui.sqlite` and `web/dist`
@@ -249,6 +275,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
   `format`, `sort` (`added`, `artist` or `year`), `offset` and `limit`.
   `GET /api/library/{id}` adds the tracks, folders and size of one album,
   and `GET /api/library/{id}/art` its cover.
+- `POST /api/library/{id}/delete` takes the `{"revision": HASH}` shown with
+  the album and needs the same header as the import requests. The outcome
+  appears under `removals` in the state.
 - `GET /api/art/{name}` serves hash-named covers from the feed only.
 
 Health reports observation times and feed/database errors. It cannot prove

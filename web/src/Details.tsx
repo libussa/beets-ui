@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { Accept, AsIs, Decide, Retry } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
-import { type Album, attention, type Candidate, type Job, labels, summary, timestamp, title } from './data'
+import { type Album, attention, type Candidate, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
 
 const icons = {
   needs_review: Info,
@@ -161,15 +161,18 @@ function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted:
 
 export function JobDetails({
   job,
+  removals,
   close,
   accepted,
   decided,
 }: {
   job: Job
+  removals: Removal[]
   close: () => void
   accepted: Accepting
   decided: () => void
 }) {
+  const gone = deletion(job, removals)
   const importable = job.acceptable && job.candidates.some((match) => match.release_id)
   return (
     <>
@@ -193,11 +196,14 @@ export function JobDetails({
         {job.current && job.reason === 'provider_failure' && !job.retry_at && job.retries > 0 && !job.set_aside && (
           <p>Automatic retries stopped after {job.retries}.</p>
         )}
-        {job.album_id && (
-          <a className="release" href={'#library/' + job.album_id}>
-            Album #{job.album_id} in the library
-          </a>
-        )}
+        {job.album_id &&
+          (gone ? (
+            <p>Deleted from the library on {timestamp(gone.at)}</p>
+          ) : (
+            <a className="release" href={'#library/' + job.album_id}>
+              Album #{job.album_id} in the library
+            </a>
+          ))}
         <Release id={job.release_id} />
         {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}

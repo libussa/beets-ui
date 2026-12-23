@@ -199,6 +199,19 @@ li small { font-size:12px }
 .origin:hover { text-decoration:underline }
 dd.plain { text-transform:none }
 p.requested[role=status] { display:block; padding:12px 16px }
+.delete { padding:16px var(--pad) 20px }
+.delete .action { margin-top:0 }
+.delete .confirm { margin:0; font-size:13px }
+.delete .confirm p + p { margin:8px 0 12px; color:var(--muted) }
+.action.danger { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 55%,transparent) }
+.outcome { flex:1; min-width:0; font-size:13px; overflow-wrap:anywhere }
+.outcome p,.outcome summary { color:var(--muted); font-size:12px; margin-top:3px }
+.outcome ul { margin:6px 0 0; padding-left:18px; font-size:12px; color:var(--muted) }
+.outcome li { display:list-item; padding:1px 0 }
+.removals { border-bottom:1px solid var(--line) }
+.removals > summary { padding:13px 23px; gap:9px; font-size:13px; color:var(--muted) }
+.removals .outcome { padding:10px 23px; border-top:1px solid var(--line) }
+.removals small { font-size:12px }
 dialog { padding:0; color:var(--ink); width:min(475px,94vw); max-height:90dvh }
 dialog::backdrop { background:#090910aa }
 body:has(dialog[open]) { overflow:hidden }
