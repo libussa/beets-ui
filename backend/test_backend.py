@@ -9,6 +9,7 @@ from pydantic_core import to_jsonable_python
 
 from .app import app
 from .state import Decision, Job, Removal, Store, holds, state, triage
+from .worker import Worker
 
 
 def test_replay_and_restart(tmp_path):
@@ -351,14 +352,14 @@ async def test_the_worker_catches_up_with_held_retries(monkeypatch, tmp_path, cl
     report.write_text(json.dumps(job | {"retry_at": at}))
     seen = []
 
-    async def call(operation, body):
+    async def call(_, operation, body):
         seen.append((operation, body["hold"]))
         if len(seen) == 1:
             raise HTTPException(503, "worker_unavailable")
         body = to_jsonable_python(body["hold"])
         report.write_text(json.dumps(job | {"retry_at": at, "hold": body}))
 
-    monkeypatch.setattr("backend.app.call_worker", call)
+    monkeypatch.setattr("backend.worker.Worker.call", call)
     url, headers = "/api/jobs/a/decision", {"X-Beets-UI": "1"}
 
     async def agree(choice):
@@ -393,11 +394,11 @@ async def test_deleting_needs_the_shown_revision(monkeypatch, tmp_path, client):
     (tmp_path / "delete-a.json").write_text(json.dumps(report))
     seen = []
 
-    async def call(operation, body):
+    async def call(_, operation, body):
         seen.append((operation, body))
-        return {"attempt": "delete-b"}
+        return "delete-b"
 
-    monkeypatch.setattr("backend.app.call_worker", call)
+    monkeypatch.setattr("backend.worker.Worker.call", call)
     good = {"revision": "a" * 64}
 
     async def post(album="7", body=good, site="1"):
@@ -439,11 +440,11 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
     }
     seen = []
 
-    async def reach(method, path, params):
+    async def reach(_, method, path, params):
         seen.append((method, params))
         return answers[path]
 
-    monkeypatch.setattr("backend.app.reach_worker", reach)
+    monkeypatch.setattr("backend.worker.Worker.reach", reach)
 
     async def get(path):
         response = await client.get("/api/library" + path)
@@ -451,7 +452,7 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
 
     async with app.router.lifespan_context(app):
         assert await get("") == 404 and not seen
-        app.state.worker = "http://worker"
+        app.state.worker = Worker("http://worker")
         assert await get("?q=a%26b&sort=year&offset=60") == 200
         expected = {"q": "a&b", "format": "", "sort": "year", "offset": 60, "limit": 60}
         assert seen == [("GET", expected)]
@@ -494,7 +495,7 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
     monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
     monkeypatch.setenv("BEETS_UI_WORKER", "http://worker")
 
-    async def call(operation, body):
+    async def call(_, operation, body):
         assert operation == "pause"
         if body["paused"]:
             (tmp_path / "paused").touch()
@@ -503,14 +504,14 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
 
     answers = [{"held": False}, {"held": True}]
 
-    async def reach(method, path, **options):
+    async def reach(_, method, path, **options):
         assert (method, path) == ("GET", "pause")
         if not answers:
             raise HTTPException(503, "worker_unavailable")
         return httpx.Response(200, json=answers.pop(0))
 
-    monkeypatch.setattr("backend.app.call_worker", call)
-    monkeypatch.setattr("backend.app.reach_worker", reach)
+    monkeypatch.setattr("backend.worker.Worker.call", call)
+    monkeypatch.setattr("backend.worker.Worker.reach", reach)
     async with app.router.lifespan_context(app):
         seen = []
         while "down" not in seen:

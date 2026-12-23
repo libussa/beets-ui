@@ -1,14 +1,18 @@
 """Invented records. Never reads or populates the user's database or feed."""
 
+import asyncio
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+
+from fastapi import HTTPException
 
 from .state import (
     Album,
     AsIs,
     Candidate,
     Decision,
+    Existing,
     Job,
     Removal,
     RemovalStep,
@@ -17,6 +21,7 @@ from .state import (
     Step,
     Tags,
     Track,
+    state,
 )
 
 RECORDS = [
@@ -588,3 +593,105 @@ def deleted(albums, removal):
     albums[:] = [album for album in albums if album.id != removal.album_id]
     removal.left = [removal.folders[0] + "/rip.log"]
     removal.history.append(RemovalStep(at=datetime.now(UTC), status="deleted"))
+
+
+class Demo:
+    """Stands in for the worker, on invented records that change after a moment."""
+
+    def __init__(self, changed):
+        self.jobs, self.snapshot, self.decisions = demo()
+        self.changed = changed
+        self.paused = False
+        self.removals = []
+        self.repairs = {}
+        self.refreshes = {}
+        self.scan = {"running": False, "error": None, "result": None}
+        self.update()
+
+    def update(self):
+        options = {"removals": self.removals, "paused": self.paused}
+        self.changed(state(self.jobs, self.snapshot, demo=True, **options))
+
+    async def read(self, path, **params):
+        albums = self.snapshot.albums
+        match path.split("/"):
+            case ["scan"]:
+                return self.scan
+            case ["albums"]:
+                return browse(albums, **params)
+            case ["albums", key]:
+                if found := details(albums, int(key)):
+                    return found
+            case ["files", key]:
+                return files(self.jobs, key)
+            case ["repairs", key]:
+                return self.repairs.get(int(key), {"cover": None, "find": None})
+            case ["refresh", key]:
+                return {"refresh": self.refreshes.get(int(key))}
+        raise HTTPException(404, "unknown_album")
+
+    fetch = read
+
+    async def call(self, operation, body):
+        later = asyncio.get_running_loop().call_later
+        now = datetime.now(UTC)
+        match operation:
+            case "accept" | "as-is" | "retry":
+                return self.request(operation, **body)
+            case "delete":
+                return self.delete(body["album"])
+            case "pause":
+                self.paused = body["paused"]
+                self.update()
+            case "scan":
+                self.scan = {**self.scan, "running": True}
+                done = {"running": False, "result": scan(self.snapshot.albums)}
+                later(2, self.scan.update, done)
+            case "cover" | "find":
+                album = body["album"]
+                told = self.repairs.setdefault(album, {"cover": None, "find": None})
+                told[operation] = {"status": "running", "at": now}
+                later(1, self.repair, album, operation)
+            case "refresh":
+                found = refreshed(self.snapshot, body["album"])
+                self.tell(body["album"], "looking", found)
+            case "retag":
+                done = {"id": body["preview"], "status": "done", "at": now, "left": []}
+                self.tell(body["album"], "running", done)
+
+    def tell(self, album, status, then):
+        self.refreshes[album] = {"status": status, "at": datetime.now(UTC)}
+        later = asyncio.get_running_loop().call_later
+        later(1, self.refreshes.__setitem__, album, then)
+
+    def repair(self, album, kind):
+        self.repairs[album][kind] = repaired(self.jobs, album, kind)
+        self.update()
+
+    def request(self, operation, job, release=None, existing=None):
+        release = release and str(release)
+        attempt = request(self.jobs, operation, job, release, existing)
+
+        def end():
+            finish(attempt)
+            if attempt.album_id and isinstance(existing, Existing):
+                attempt.removal = self.delete(existing.album)
+            self.update()
+
+        self.update()
+        asyncio.get_running_loop().call_later(2, end)
+        return attempt.id
+
+    def delete(self, album):
+        removal = delete(self.snapshot.albums, album)
+        if not removal:
+            raise HTTPException(409, "unknown_album")
+        self.removals = [*self.removals, removal]
+
+        def end():
+            deleted(self.snapshot.albums, removal)
+            self.update()
+
+        self.update()
+        asyncio.get_running_loop().call_later(2, end)
+        return removal.id
