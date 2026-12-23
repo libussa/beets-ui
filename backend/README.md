@@ -176,7 +176,8 @@ and Beets' import history alone.
 A failed lookup is repeated after 10 minutes, then 1, 6 and 24 hours, like
 matching again. When it was the watcher's own lookup that failed, such a
 repeat imports a strong MusicBrainz match, with the checks of an accepted
-release. A weak match, a duplicate or a strong match from another provider
+release. If a file changed during the lookup, it waits for review instead.
+A weak match, a duplicate or a strong match from another provider
 waits for review. So does any album the user already had a review of, or
 loaded a release for, even when the watcher reads it again. The report says which applies as `auto_import`. Set
 `worker.retry_minutes` to other delays, or `[]` to turn this off. Requests

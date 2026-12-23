@@ -44,7 +44,17 @@ parts = {
         "Remixed",
         "Untitled",
     ],
-    "automatic": ["Back", "Dead", "Held", "Chosen", "Sure", "Ready", "Twice", "Asked"],
+    "automatic": [
+        "Back",
+        "Dead",
+        "Held",
+        "Chosen",
+        "Sure",
+        "Ready",
+        "Twice",
+        "Asked",
+        "Moved",
+    ],
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Linked"],
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
@@ -132,6 +142,12 @@ class Crash(BeetsPlugin):
         if item.track == 2:
             self.at("removed")
     def at(self, stage, task=None):
+        swap = Path("/config/swap")
+        if stage == "start" and swap.exists():
+            if task.items[0].filepath.parent.name == swap.read_text():
+                swap.write_bytes(task.items[0].filepath.read_bytes())
+                swap.rename("/config/swapped")
+                task.items[0].filepath.write_bytes(task.items[1].filepath.read_bytes())
         plan = Path("/config/crash")
         if plan.exists() and plan.read_text().split()[0] == stage:
             words = plan.read_text().split()
@@ -254,9 +270,9 @@ if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
 if part == "automatic":
-    down = ("Back", "Dead", "Held", "Sure", "Ready", "Twice")
+    down = ("Back", "Dead", "Held", "Sure", "Ready", "Twice", "Moved")
     catalog["search"] |= dict.fromkeys(down, "error")
-    releases |= {ids[name]: release(name) for name in ("Sure", "Ready")}
+    releases |= {ids[name]: release(name) for name in ("Sure", "Ready", "Moved")}
     with (config / "config.yaml").open("a") as settings:
         settings.write("  retry_minutes: [0.05, 0.05, 0.05]\n")
 if part == "pause":
@@ -609,7 +625,10 @@ def automatic():
         "Ready": [ids["Ready"]],
         "Twice": [ids["Ready"]],
         "Asked": "error",
+        "Moved": [ids["Moved"]],
     }
+    # A track of this one becomes another while Beets looks it up.
+    (config / "swap").write_text("Moved")
     # The first import is killed once its files are in place.
     (config / "crash").write_text("files")
     # An import the user confirmed keeps its review instead.
@@ -638,6 +657,10 @@ def automatic():
     assert len(back["candidates"]) == 2
     asked = jobs("Asked")[-1]
     assert asked["retries"] and asked["history"][-1]["reason"] == "strong_match"
+
+    moved = jobs("Moved")[-1]
+    assert moved["retries"] and moved["history"][-1]["reason"] == "source_changed"
+    shutil.copy(config / "swapped", next(Path(moved["source"]).glob("1.flac")))
 
     # What the watcher would have imported is imported, but never over an album.
     sure, *pair = [jobs(name)[-1] for name in ("Sure", "Ready", "Twice")]

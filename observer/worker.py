@@ -198,6 +198,9 @@ class ReviewSession(ImportSession):
         if self.operation == "accept":
             self.agreed = shown(reviewed(job, self.release))
         self.existing = job["request"].get("existing")
+        # Beets reads the tags after this. Nobody will look at an automatic import.
+        automatic = job["auto_import"] and job["retries"]
+        self.found = content(self.folders) if automatic else None
         self.reason = None
         self.broken = None  # The album to compare this download with
         self.imported = None
@@ -220,6 +223,9 @@ class ReviewSession(ImportSession):
                 best = task.candidates[0]
                 unattended = self.job["auto_import"] and self.job["retries"]
                 if strong and unattended and release_id(best.info):
+                    if not self.found or content(self.folders) != self.found:
+                        self.reason = "source_changed"
+                        return Action.SKIP
                     self.decision = "automatic"
                     return self.take(task, best)
             return Action.SKIP
