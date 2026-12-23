@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#d44241"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(0 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(18 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(36 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(54 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(72 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(90 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(108 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(126 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(144 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<ellipse cx="200" cy="210" rx="157" ry="63" transform="rotate(162 200 210)" stroke="#ffca95" stroke-width="4" fill="none"/>
+<circle cx="200" cy="210" r="63" fill="#ffca95"/>
+<text x="8" y="41" font-family="Arial,sans-serif" font-size="33" fill="#fff3cc" >RADIANT</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

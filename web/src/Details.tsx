@@ -1,0 +1,202 @@
+import { useState } from 'react'
+import {
+  AlertCircle,
+  BadgeCheck,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Copy,
+  Disc3,
+  ExternalLink,
+  FileMusic,
+  Files,
+  Info,
+  ListMusic,
+  LoaderCircle,
+  Search,
+  SkipForward,
+  X,
+} from 'lucide-react'
+import { type Album, type Candidate, type Job, labels, summary, timestamp, title } from './data'
+
+const icons = {
+  needs_review: Info,
+  duplicate: Copy,
+  failed: AlertCircle,
+  imported: BadgeCheck,
+  ignored: SkipForward,
+  matching: Search,
+  waiting: Clock3,
+  queued: ListMusic,
+  importing: LoaderCircle,
+}
+const reasons: Record<string, string> = {
+  weak: 'No strong match',
+  no_match: 'No candidates found',
+  source_changed: 'Source files changed',
+  provider_failure: 'Metadata lookup failed',
+  duplicate: 'Already in the library',
+  missing_origin: 'Missing origin.yaml',
+  historical_skip: 'Previously skipped',
+  release_missing: 'Release unavailable',
+  source_missing: 'Source missing',
+  possible_match: 'Possible library match',
+  incomplete: 'Incomplete import',
+  command_failed: 'Import command failed',
+  no_task: 'No task created',
+  empty_results: 'No results · provider status unknown',
+  ignored: 'Ignored',
+  skipped: 'Skipped by Beets',
+}
+export function description(job: Job) {
+  return (job.reason && (reasons[job.reason] || job.reason.replaceAll('_', ' '))) || labels[job.status]
+}
+export function Badge({ job }: { job: Job }) {
+  const Icon = icons[job.status]
+  return (
+    <span className={'badge ' + job.status}>
+      <Icon size={14} />
+      {labels[job.status]}
+    </span>
+  )
+}
+export function Art({ item }: { item: Job | Album }) {
+  const [broken, setBroken] = useState('')
+  return item.artwork && item.artwork !== broken ? (
+    <img
+      className="cover"
+      alt=""
+      src={item.artwork}
+      loading="lazy"
+      onError={() => setBroken(item.artwork!)}
+    />
+  ) : (
+    <span className="cover fallback">
+      <Disc3 />
+    </span>
+  )
+}
+export function Heading({ item }: { item: Job | Album }) {
+  return (
+    <div className="sleeve">
+      <Art item={item} />
+      <div>
+        <h2>{title(item)}</h2>
+        <p>{item.artist || 'Unknown artist'}</p>
+        <small>{summary(item)}</small>
+      </div>
+    </div>
+  )
+}
+export function Release({ id }: { id: string | null }) {
+  return (
+    id &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) && (
+      <a
+        className="release"
+        href={'https://musicbrainz.org/release/' + id}
+        target="_blank"
+        rel="noreferrer"
+      >
+        MusicBrainz <ExternalLink size={13} />
+      </a>
+    )
+  )
+}
+function Match({ match }: { match: Candidate }) {
+  const similarity = Math.max(0, 100 * (1 - match.distance))
+  const fields = [match.year, match.country, match.label, match.tracks && match.tracks + ' tracks']
+  return (
+    <details className="match">
+      <summary>
+        <span className="edition">
+          <strong>{match.title || match.artist || 'Unknown release'}</strong>
+          <small>{fields.filter(Boolean).join(' · ') || match.artist}</small>
+        </span>
+        <span className="score" title={'Similarity · Beets distance ' + match.distance.toFixed(4)}>
+          {similarity.toFixed(1)}%
+        </span>
+        <ChevronDown size={16} />
+      </summary>
+      <div className="match-data">
+        <p>{[match.artist, match.catalog].filter(Boolean).join(' · ')}</p>
+        <p>Distance {match.distance.toFixed(4)}</p>
+        {match.penalties.length > 0 && (
+          <p>Differences — {match.penalties.map((x) => x.replaceAll('_', ' ')).join(', ')}</p>
+        )}
+        <Release id={match.release_id} />
+      </div>
+    </details>
+  )
+}
+
+export function JobDetails({ job, close }: { job: Job; close: () => void }) {
+  return (
+    <>
+      <button className="close icon" aria-label="Close details" onClick={close}>
+        <X size={20} />
+      </button>
+      <Heading item={job} />
+      <section className="finding" aria-label="Outcome">
+        <Badge job={job} />
+        {description(job) !== labels[job.status] && <span>{description(job)}</span>}
+        {job.duplicates.length > 0 && <p>Library IDs {job.duplicates.join(', ')}</p>}
+        {job.album_id && <span>Album #{job.album_id}</span>}
+        <Release id={job.release_id} />
+      </section>
+      {job.candidates.length > 0 && (
+        <section className="matches">
+          <h3>
+            Candidates <span className="total">{job.candidates.length}</span>
+          </h3>
+          {job.candidates.map((match, index) => (
+            <Match match={match} key={index} />
+          ))}
+        </section>
+      )}
+      <details className="more" open={!job.candidates.length}>
+        <summary>
+          <FileMusic size={17} />
+          Source details
+          <ChevronRight size={16} />
+        </summary>
+        <div className="facts">
+          <p>
+            <Files size={15} />
+            {job.source}
+          </p>
+          <dl>
+            <dt>Origin file</dt>
+            <dd>{job.origin === null ? 'Unknown' : job.origin ? 'Present' : 'Missing'}</dd>
+            <dt>Recommendation</dt>
+            <dd>{job.recommendation || 'Unknown'}</dd>
+            {job.decision && (
+              <>
+                <dt>Decision</dt>
+                <dd>{job.decision}</dd>
+              </>
+            )}
+            <dt>Last update</dt>
+            <dd>{timestamp(job.updated)}</dd>
+          </dl>
+        </div>
+      </details>
+      <details className="more">
+        <summary>
+          <Clock3 size={17} />
+          Import timeline
+          <ChevronRight size={16} />
+        </summary>
+        <ol>
+          {job.history.map((step, index) => (
+            <li key={index}>
+              <strong>{labels[step.status]}</strong>
+              <small>{timestamp(step.at)}</small>
+              {step.reason && <p>{reasons[step.reason] || step.reason.replaceAll('_', ' ')}</p>}
+            </li>
+          ))}
+        </ol>
+      </details>
+    </>
+  )
+}

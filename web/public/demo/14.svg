@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#cab3e5"/>
+<linearGradient id="g" x2="0" y2="100%">
+<stop stop-color="#7f659f"/>
+<stop offset="1" stop-color="#fcd8c7"/>
+</linearGradient>
+<path fill="url(#g)" d="M0 0h400v400H0z"/>
+<path d="M-20 119q143 -92 310 -34t160 0v210H0" fill="#a77392"/>
+<path d="M-20 168q143 -92 310 -34t160 0v210H0" fill="#846189"/>
+<path d="M-20 217q143 -92 310 -34t160 0v210H0" fill="#48335c"/>
+<path d="M-20 266q143 -92 310 -34t160 0v210H0" fill="#523b59"/>
+<path d="M-20 315q143 -92 310 -34t160 0v210H0" fill="#302c45"/>
+<path d="M-20 364q143 -92 310 -34t160 0v210H0" fill="#21263c"/>
+<text x="115" y="206" font-family="Arial,sans-serif" font-size="34" fill="#fff2de" >small hours</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

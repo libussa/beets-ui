@@ -1,0 +1,12 @@
+services:
+  ui:
+    build: .
+    ports:
+      - "127.0.0.1:${BEETS_UI_PORT:-8000}:8000"
+    environment:
+      BEETS_UI_DEMO: "${BEETS_UI_DEMO:-0}"
+    volumes:
+      - "${BEETS_UI_FEED:-./.bench/feed}:/feed:ro"
+      - state:/data
+volumes:
+  state:

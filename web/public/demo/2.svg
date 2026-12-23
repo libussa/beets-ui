@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#243195"/>
+<pattern id="lines" width="12" height="12" patternUnits="userSpaceOnUse">
+<rect x="0" y="0" width="12" height="4" fill="#f6e8cd"/>
+</pattern>
+<g transform="rotate(32 200 200)">
+<path fill="url(#lines)" d="M-60 80h550v270H-60z"/>
+<circle cx="208" cy="206" r="113" fill="#243195"/>
+<path transform="rotate(90 208 206)" fill="url(#lines)" d="M95 206a113 113 0 1 1 226 0a113 113 0 1 1-226 0"/>
+</g>
+<text x="18" y="380" font-family="Arial,sans-serif" font-size="23" fill="#ffffff" >NORTH ARCADE</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

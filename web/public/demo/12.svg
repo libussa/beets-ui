@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#1349cb"/>
+<g transform="rotate(0 200 200)">
+<rect x="84" y="84" width="232" height="232" fill="#b1d7f0"/>
+</g>
+<g transform="rotate(15 200 200)">
+<rect x="96" y="96" width="208" height="208" fill="#184fb6"/>
+</g>
+<g transform="rotate(30 200 200)">
+<rect x="108" y="108" width="184" height="184" fill="#b1d7f0"/>
+</g>
+<g transform="rotate(45 200 200)">
+<rect x="120" y="120" width="160" height="160" fill="#184fb6"/>
+</g>
+<g transform="rotate(60 200 200)">
+<rect x="132" y="132" width="136" height="136" fill="#b1d7f0"/>
+</g>
+<text x="15" y="381" font-family="Arial,sans-serif" font-size="36" fill="#ffffff" >COBALT</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

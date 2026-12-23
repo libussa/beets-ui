@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#171139"/>
+<linearGradient id="g" x2="0" y2="100%">
+<stop stop-color="#12082d"/>
+<stop offset="1" stop-color="#6555b5"/>
+</linearGradient>
+<path fill="url(#g)" d="M0 0h400v400H0z"/>
+<circle cx="202" cy="167" r="122" fill="#df93ed"/>
+<rect x="0" y="162" width="400" height="2" fill="#221847"/>
+<rect x="0" y="177" width="400" height="3" fill="#221847"/>
+<rect x="0" y="192" width="400" height="4" fill="#221847"/>
+<rect x="0" y="207" width="400" height="5" fill="#221847"/>
+<rect x="0" y="222" width="400" height="6" fill="#221847"/>
+<rect x="0" y="237" width="400" height="7" fill="#221847"/>
+<rect x="0" y="252" width="400" height="8" fill="#221847"/>
+<rect x="0" y="267" width="400" height="9" fill="#221847"/>
+<rect x="0" y="282" width="400" height="10" fill="#221847"/>
+<rect x="0" y="297" width="400" height="11" fill="#221847"/>
+<rect x="0" y="312" width="400" height="12" fill="#221847"/>
+<rect x="0" y="327" width="400" height="13" fill="#221847"/>
+<path d="M0 160l64 25 86 135h96l70-116 84-26v222H0" fill="#190f2c"/>
+<text x="71" y="367" font-family="Arial,sans-serif" font-size="21" fill="#ffcae5" >N I G H T   T R A N S I T</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

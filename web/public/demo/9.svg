@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#28334b"/>
+<circle cx="200" cy="190" r="154" fill="#e5dac5"/>
+<circle cx="270" cy="131" r="129" fill="#28334b"/>
+<rect x="253" y="290" width="5" height="5" fill="#ffffff"/>
+<rect x="308.84386089109705" y="141.17207412227492" width="5" height="5" fill="#ffffff"/>
+<rect x="337.20162523406395" y="186.9049969572248" width="5" height="5" fill="#ffffff"/>
+<rect x="324.1157292755648" y="275.9468562859243" width="5" height="5" fill="#ffffff"/>
+<rect x="276.0269920061689" y="113.81064677089537" width="5" height="5" fill="#ffffff"/>
+<rect x="216.60447309282716" y="236.72738556320527" width="5" height="5" fill="#ffffff"/>
+<rect x="175.09566842717112" y="238.17611066032973" width="5" height="5" fill="#ffffff"/>
+<rect x="171.9310245154449" y="113.365472031779" width="5" height="5" fill="#ffffff"/>
+<text x="55" y="378" font-family="Arial,sans-serif" font-size="21" fill="#fff0df" >JUN PARK  /  PAPER MOON</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

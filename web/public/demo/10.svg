@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#ffb596"/>
+<linearGradient id="g" x2="0" y2="100%">
+<stop stop-color="#f19992"/>
+<stop offset="1" stop-color="#fff5ac"/>
+</linearGradient>
+<path fill="url(#g)" d="M0 0h400v400H0z"/>
+<circle cx="260" cy="185" r="69" fill="#fffad3"/>
+<rect x="0" y="222" width="400" height="178" fill="#558faf"/>
+<rect x="212" y="227" width="103" height="4" fill="#ffe3ad"/>
+<rect x="207" y="244" width="104" height="4" fill="#ffe3ad"/>
+<rect x="202" y="261" width="105" height="4" fill="#ffe3ad"/>
+<rect x="197" y="278" width="106" height="4" fill="#ffe3ad"/>
+<rect x="192" y="295" width="107" height="4" fill="#ffe3ad"/>
+<rect x="187" y="312" width="108" height="4" fill="#ffe3ad"/>
+<rect x="182" y="329" width="109" height="4" fill="#ffe3ad"/>
+<rect x="177" y="346" width="110" height="4" fill="#ffe3ad"/>
+<text x="24" y="66" font-family="Arial,sans-serif" font-size="47" fill="#ab3835" >Summer Haze</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

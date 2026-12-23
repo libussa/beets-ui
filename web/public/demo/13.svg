@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#eddbbd"/>
+<rect x="200" y="0" width="200" height="400" fill="#222020"/>
+<circle cx="201" cy="200" r="139" fill="#de693f"/>
+<path d="M200 61a139 139 0 0 1 0 278" fill="#9e2f30"/>
+<text x="10" y="47" font-family="Arial,sans-serif" font-size="38" fill="#191929" >HALF</text>
+<text x="269" y="385" font-family="Arial,sans-serif" font-size="38" fill="#eedebe" >LIGHT</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

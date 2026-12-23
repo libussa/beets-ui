@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+
+export const labels = {
+  needs_review: 'Needs review',
+  duplicate: 'Duplicate',
+  failed: 'Failed',
+  waiting: 'Waiting',
+  queued: 'Queued',
+  matching: 'Matching',
+  importing: 'Importing',
+  imported: 'Imported',
+  ignored: 'Ignored',
+}
+export type Status = keyof typeof labels
+export type Step = { status: Status; at: string | null; reason: string | null }
+type Metadata = {
+  artist: string
+  title: string
+  year: number | null
+  tracks: number | null
+  format: string | null
+  artwork: string | null
+  release_id: string | null
+}
+export type Album = Metadata & { id: number; added: string }
+export type Candidate = Omit<Metadata, 'format' | 'artwork'> & {
+  distance: number
+  country: string | null
+  label: string | null
+  catalog: string | null
+  penalties: string[]
+}
+export type Job = Metadata &
+  Omit<Step, 'at'> & {
+    id: string
+    source: string
+    updated: string | null
+    origin: boolean | null
+    recommendation: string | null
+    candidates: Candidate[]
+    album_id: number | null
+    duplicates: number[]
+    decision: string | null
+    history: Step[]
+    current: boolean
+  }
+export type State = {
+  demo: boolean
+  jobs: Job[]
+  albums: Album[]
+  health: { last_event: string | null; last_snapshot: string | null; errors: number }
+}
+
+export function useFeed() {
+  const [data, setData] = useState<State>()
+  const [connected, setConnected] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let request: AbortController
+    let retry: number
+    async function refresh() {
+      window.clearTimeout(retry)
+      request?.abort()
+      request = new AbortController()
+      const { signal } = request
+      try {
+        const response = await fetch('/api/state', { signal, cache: 'no-store' })
+        if (!response.ok) throw Error()
+        setData(await response.json())
+        setFailed(false)
+      } catch {
+        if (signal.aborted) return
+        setFailed(true)
+        retry = window.setTimeout(refresh, 5000)
+      }
+    }
+    const stream = new EventSource('/api/events')
+    stream.onmessage = () => {
+      setConnected(true)
+      refresh()
+    }
+    stream.onerror = () => {
+      setConnected(false)
+    }
+    refresh()
+    // Continue checking for changes if an intermediary buffers the event stream.
+    const poll = window.setInterval(refresh, 60000)
+    return () => {
+      request.abort()
+      stream.close()
+      window.clearTimeout(retry)
+      window.clearInterval(poll)
+    }
+  }, [])
+  return { data, connected, failed }
+}
+
+export function relative(iso: string | null) {
+  if (!iso) return 'Unknown'
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return minutes + 'm ago'
+  if (minutes < 1440) return Math.floor(minutes / 60) + 'h ago'
+  return Math.floor(minutes / 1440) + 'd ago'
+}
+
+export function timestamp(iso: string | null) {
+  return iso
+    ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+    : 'Unknown'
+}
+export function title(item: Job | Album) {
+  return item.title || ('source' in item && item.source.split('/').pop()) || 'Untitled'
+}
+export function summary(item: Job | Album) {
+  return [item.year, item.format, item.tracks && item.tracks + ' tracks'].filter(Boolean).join(' · ')
+}

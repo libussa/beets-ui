@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#d9dbc9"/>
+<g transform="translate(-100 0)">
+<path d="M0 200L225 0h57L57 200z" fill="#b1903e"/>
+</g>
+<g transform="translate(-52 26)">
+<path d="M0 200L225 0h57L57 200z" fill="#195783"/>
+</g>
+<g transform="translate(-4 52)">
+<path d="M0 200L225 0h57L57 200z" fill="#121e38"/>
+</g>
+<g transform="translate(44 78)">
+<path d="M0 200L225 0h57L57 200z" fill="#a9362b"/>
+</g>
+<g transform="translate(92 104)">
+<path d="M0 200L225 0h57L57 200z" fill="#c36147"/>
+</g>
+<g transform="translate(140 130)">
+<path d="M0 200L225 0h57L57 200z" fill="#283034"/>
+</g>
+<g transform="translate(188 156)">
+<path d="M0 200L225 0h57L57 200z" fill="#191d27"/>
+</g>
+<text x="14" y="36" font-family="Arial,sans-serif" font-size="26" fill="#191929" >ECHO CIVIC</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

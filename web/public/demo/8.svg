@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#f7bb68"/>
+<circle cx="260" cy="207" r="129" fill="#fc6e47"/>
+<path d="M0 143l128 66 66 19 106-53 100-34v259H0" fill="#893626"/>
+<path d="M0 289l133-72 137 80 130-80v183H0" fill="#502936"/>
+<path d="M0 334l256-45 144 36v75H0" fill="#21293a"/>
+<text x="15" y="49" font-family="Arial,sans-serif" font-size="42" fill="#562621" >OVERLAND</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

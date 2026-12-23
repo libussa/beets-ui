@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#eeecd6"/>
+<rect x="18" y="30" width="364" height="300" fill="#647a41"/>
+<circle cx="199" cy="180" r="132" fill="#173d30"/>
+<circle cx="201" cy="267" r="18" fill="#ec8138"/>
+<circle cx="268.5899685151302" cy="113.75582309038015" r="18" fill="#ec8138"/>
+<circle cx="106.00729053141042" cy="175.88502028833986" r="18" fill="#ec8138"/>
+<circle cx="266.9152697683276" cy="241.8111985570614" r="18" fill="#ec8138"/>
+<circle cx="203.353665418069" cy="87.02762621683142" r="18" fill="#ec8138"/>
+<circle cx="131.77682729641884" cy="238.6383286545198" r="18" fill="#ec8138"/>
+<circle cx="295.9343919310522" cy="180.3442546311742" r="18" fill="#ec8138"/>
+<circle cx="136.79989541258897" cy="110.6615684227067" r="18" fill="#ec8138"/>
+<rect x="194" y="145" width="13" height="185" fill="#462e18"/>
+<text x="23" y="377" font-family="Arial,sans-serif" font-size="33" fill="#29402f" letter-spacing="5">ORCHARD SONGS</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#acd6cc"/>
+<linearGradient id="g" x2="0" y2="100%">
+<stop stop-color="#0a5758"/>
+<stop offset="1" stop-color="#f6f3b4"/>
+</linearGradient>
+<path fill="url(#g)" d="M0 0h400v400H0z"/>
+<path d="M-30 175q130 -155 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="1"/>
+<path d="M-30 192q130 -146 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="2"/>
+<path d="M-30 209q130 -137 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="3"/>
+<path d="M-30 226q130 -128 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="4"/>
+<path d="M-30 243q130 -119 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="5"/>
+<path d="M-30 260q130 -110 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="6"/>
+<path d="M-30 277q130 -101 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="7"/>
+<path d="M-30 294q130 -92 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="8"/>
+<path d="M-30 311q130 -83 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="9"/>
+<path d="M-30 328q130 -74 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="10"/>
+<path d="M-30 345q130 -65 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="11"/>
+<path d="M-30 362q130 -56 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="12"/>
+<path d="M-30 379q130 -47 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="13"/>
+<path d="M-30 396q130 -38 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="14"/>
+<path d="M-30 413q130 -29 253 -22t245 -66" stroke="#104246" fill="none" stroke-width="15"/>
+<text x="24" y="43" font-family="Arial,sans-serif" font-size="20" fill="#f6f3db" letter-spacing="3">STATIC BLOOM</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

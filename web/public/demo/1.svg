@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#f9e3ca"/>
+<circle cx="266" cy="139" r="112" fill="#f44d33"/>
+<g transform="rotate(-32 200 200)">
+<rect x="40" y="154" width="320" height="115" fill="#192934"/>
+<circle cx="40" cy="211.5" r="57.5" fill="#192934"/>
+<circle cx="360" cy="211.5" r="57.5" fill="#192934"/>
+<rect x="30" y="209" width="272" height="60" fill="#e98e90"/>
+<circle cx="303" cy="239" r="30" fill="#e98e90"/>
+</g>
+<circle cx="222" cy="212" r="59" fill="#f9d5a5"/>
+<circle cx="222" cy="212" r="34" fill="#bb2523"/>
+<text x="21" y="37" font-family="Arial,sans-serif" font-size="22" fill="#171826" letter-spacing="4" font-weight="700">MIRA VALE</text>
+<text x="223" y="373" font-family="Arial,sans-serif" font-size="22" fill="#191929" >Soft Geometry</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

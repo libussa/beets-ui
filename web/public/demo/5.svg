@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#e3a8b7"/>
+<circle cx="204" cy="214" r="162" fill="#914336"/>
+<circle cx="214" cy="221" r="113" fill="#ec8e37"/>
+<path d="M0 0h121q-40 111 19 167t-6 233H0z" fill="#eecc9f"/>
+<path d="M400 0H224q126 110 24 227t30 173h122z" fill="#4a2336"/>
+<text x="17" y="376" font-family="Arial,sans-serif" font-size="27" fill="#432531" >Asha Reed</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

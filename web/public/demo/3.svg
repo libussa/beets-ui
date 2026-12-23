@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<rect x="0" y="0" width="400" height="400" fill="#160f1b"/>
+<linearGradient id="g" x2="0" y2="100%">
+<stop stop-color="#140814"/>
+<stop offset="1" stop-color="#dc3119"/>
+</linearGradient>
+<path fill="url(#g)" d="M0 0h400v400H0z"/>
+<circle cx="181" cy="229" r="109" fill="#ff9a37"/>
+<path d="M0 288l54-45 60 15 118-36 47 7 121-87v258H0" fill="#200d19"/>
+<path d="M0 336l160-53 53 18 143-24 44 19v104H0" fill="#0e0a13"/>
+<text x="34" y="65" font-family="Arial,sans-serif" font-size="41" fill="#f0aa76" letter-spacing="7">FEU DE NUIT</text>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+<rect width="400" height="400" opacity=".24" filter="url(#grain)" style="mix-blend-mode:overlay"/>
+</svg>

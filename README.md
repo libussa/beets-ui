@@ -1,0 +1,98 @@
+# beets UI
+
+A read-only import inbox for one Beets library. Beets keeps running separately.
+The web service reads reports, stores history in SQLite and streams updates
+to the browser. It has no command access to Beets, Docker or your music.
+
+## Run locally
+
+To explore all inbox states without a Beets installation, run the demo
+from the repository root and open [localhost:8000](http://127.0.0.1:8000).
+Demo mode uses invented albums in memory and ignores the feed and SQLite
+database.
+
+```bash
+BEETS_UI_DEMO=1 docker compose up --build
+```
+
+To view your own reports, follow the [observer guide](backend/README.md)
+and start the UI with the report directory at `.bench/feed` or set
+`BEETS_UI_FEED` to its path. A new installation starts empty.
+
+```bash
+docker compose up --build
+```
+
+Compose binds to loopback. Set `BEETS_UI_PORT` to change the host port.
+The normal service mounts `BEETS_UI_FEED` read-only and stores history in the
+project's `state` volume. Use a separate Compose project and feed per library.
+The service has no login. Keep it private behind Traefik and oauth2-proxy.
+
+## Inspect imports
+
+- **Inbox** shows the latest attempt for each source. Open an album to
+  inspect the outcome, source, timeline and available candidates. Percentages
+  show similarity derived from Beets distance. Expand a release to see its
+  differences and MusicBrainz link when available.
+- **Activity** retains earlier attempts and successful imports. Filter by
+  status or press `/` to search. Open the header indicator for feed errors
+  and the last observed import and snapshot times. A connected browser
+  cannot establish whether the watcher is running.
+- **Recently added** displays up to 24 albums from the latest library
+  snapshot. Albums can predate the observer.
+
+The [Beets observer guide](backend/README.md) covers the report directory,
+snapshot command, optional watcher events and tests. The passive observer
+leaves existing duplicate policy unchanged. A live policy of `remove` can
+still replace albums. Nothing in this release installs a watcher or changes
+an existing Beets installation. Review actions and deletion are future work
+in [PLAN.md](PLAN.md).
+
+## Develop and test
+
+Use Python 3.12 or newer, uv and Node 22.12 or newer. From the repository
+root, install and build the frontend.
+
+```bash
+npm --prefix web --cache "$HOME/.cache/npm" ci
+```
+
+```bash
+npm --prefix web --cache "$HOME/.cache/npm" run build
+```
+
+Serve the built site and API together. For hot reload, run the Vite dev
+server in another terminal. It proxies the API to port 8000.
+
+```bash
+BEETS_UI_DEMO=1 uv run --locked uvicorn backend.app:app
+```
+
+```bash
+npm --prefix web --cache "$HOME/.cache/npm" run dev
+```
+
+Run the backend tests with disposable SQLite databases.
+
+```bash
+mkdir -p .bench/pytest && TMPDIR="$PWD/.bench/pytest" uv run --locked python -m pytest -q
+```
+
+Run the offline observer integration against Beets 2.15.0.
+
+```bash
+observer/check.sh
+```
+
+With the frontend built, install the Playwright browser if it is missing.
+
+```bash
+web/node_modules/.bin/playwright install chromium
+```
+
+Run desktop and mobile checks. Playwright starts an isolated demo on port
+17925 and shuts it down after the tests.
+
+```bash
+uv run --locked npm --prefix web --cache "$HOME/.cache/npm" test
+```
