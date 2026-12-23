@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react'
+import { Activity, ChevronDown, Disc3, Inbox, Moon, Sun } from 'lucide-react'
+import { type State, stuck, timestamp, title, useFeed } from './data'
+import { Pause } from './Accept'
+
+export const pages = { inbox: 'Inbox', activity: 'Activity', library: 'Library' }
+export type Page = keyof typeof pages
+const navIcons = { inbox: Inbox, activity: Activity, library: Disc3 }
+function Health({ data, connected, failed }: ReturnType<typeof useFeed>) {
+  const health = data?.health
+  const warning = failed || !connected || !!health?.errors
+  return (
+    <details className="health">
+      <summary>
+        <i className={warning ? 'warn' : ''} />
+        {failed
+          ? 'Disconnected'
+          : !connected
+            ? 'Connecting'
+            : health?.errors
+              ? 'Feed errors'
+              : data?.demo
+                ? 'Demo mode'
+                : 'Live updates'}
+        <ChevronDown size={14} />
+      </summary>
+      <div className="popup">
+        <h3>Importer health</h3>
+        {data?.demo && <p>Showing sample data. No library is connected.</p>}
+        <dl>
+          <dt>Event stream</dt>
+          <dd>{connected ? 'Connected' : 'Reconnecting'}</dd>
+          <dt>Last import event</dt>
+          <dd>{health?.last_event ? timestamp(health.last_event) : 'None yet'}</dd>
+          <dt>Library snapshot</dt>
+          <dd>{health?.last_snapshot ? timestamp(health.last_snapshot) : 'None yet'}</dd>
+          <dt>Feed errors</dt>
+          <dd>{health?.errors ?? 'Unknown'}</dd>
+        </dl>
+        <p>
+          The stream tracks updates from the web service. Importer activity is based on the last report.
+        </p>
+        {data?.actions && !data.paused && <Pause paused={false} />}
+      </div>
+    </details>
+  )
+}
+export function Header({ page, feed }: { page: Page; feed: ReturnType<typeof useFeed> }) {
+  const [light, setLight] = useState(localStorage.getItem('theme') === 'light')
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark'
+    localStorage.setItem('theme', light ? 'light' : 'dark')
+  }, [light])
+  return (
+    <header>
+      <div className="wrap">
+        <a className="brand" href="#inbox">
+          <img src="/beets.svg" alt="" width="34" />
+          beets
+        </a>
+        <nav>
+          {(Object.keys(pages) as Page[]).map((key) => {
+            const Icon = navIcons[key]
+            return (
+              <a key={key} href={'#' + key} aria-current={page === key ? 'page' : undefined}>
+                <Icon size={17} />
+                {pages[key]}
+              </a>
+            )
+          })}
+        </nav>
+        <Health {...feed} />
+        <button
+          className="icon theme"
+          aria-label={'Use ' + (light ? 'dark' : 'light') + ' theme'}
+          onClick={() => setLight(!light)}
+        >
+          {light ? <Moon size={18} /> : <Sun size={18} />}
+        </button>
+      </div>
+    </header>
+  )
+}
+
+/** What keeps imports from running, or from being held back as asked. */
+export function Notices({ data }: { data: State }) {
+  const { paused, importer } = data
+  const down = importer === 'down'
+  return (
+    <>
+      {(paused || down) && (
+        <div className="paused wrap" role="status">
+          <span>
+            {down ? (
+              <>
+                <strong>The importer is not answering.</strong>{' '}
+                {paused
+                  ? 'Your pause does not hold new downloads back until it returns.'
+                  : 'What you ask for here cannot run until it returns.'}
+              </>
+            ) : importer === 'free' ? (
+              <>
+                <strong>Pausing imports…</strong> An import that is running finishes first, and another may still
+                start.
+              </>
+            ) : (
+              <>
+                <strong>Imports are paused.</strong> New downloads wait until you resume. Anything you ask for here
+                still runs.
+              </>
+            )}
+          </span>
+          {data.actions && paused && !down && <Pause paused />}
+        </div>
+      )}
+      {stuck(data.jobs).map((job) => (
+        <div className="paused wrap" role="status" key={job.id}>
+          <span>
+            <strong>An import may be stuck.</strong> {title(job)} last reported on {timestamp(job.updated)}. Other
+            imports may wait for it. Check Beets and its log, as nothing is stopped automatically.
+          </span>
+          <a className="action" href={'#activity/' + job.id}>
+            Show it
+          </a>
+        </div>
+      ))}
+    </>
+  )
+}

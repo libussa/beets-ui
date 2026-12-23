@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ChevronRight, ImageDown, Search } from 'lucide-react'
-import { type AlbumDetails, timestamp } from './data'
+import { type AlbumDetails, refusal, timestamp, usePoll } from './data'
 
 type Told = { status: string; at: string; reason?: string; attempt?: string; folder?: string } | null
 type Answer = { cover: Told; find: Told }
@@ -55,39 +55,24 @@ export function Repair({ album, repaired }: { album: AlbumDetails; repaired: () 
   const bare = album.covered === false
   const broken = bare || gone > 0 || !!album.missing
   const url = `/api/library/${album.id}/repairs`
-  useEffect(() => {
-    if (!broken) return
-    const request = new AbortController()
-    let timer: number
-    async function refresh() {
-      try {
-        const response = await fetch(url, { signal: request.signal, cache: 'no-store' })
-        if (!response.ok) return
-        const next: Answer = await response.json()
-        setAnswer(next)
-        if (running(next.cover) || running(next.find)) timer = window.setTimeout(refresh, 1000)
-        else if (asked && next.cover?.status === 'done') repaired()
-      } catch {
-        if (!request.signal.aborted) timer = window.setTimeout(refresh, 5000)
-      }
-    }
-    refresh()
-    return () => {
-      request.abort()
-      window.clearTimeout(timer)
-    }
-  }, [url, asked, broken])
+  usePoll(
+    async (signal) => {
+      if (!broken) return
+      const response = await fetch(url, { signal, cache: 'no-store' })
+      if (!response.ok) return
+      const next: Answer = await response.json()
+      setAnswer(next)
+      if (running(next.cover) || running(next.find)) return 1000
+      if (asked && next.cover?.status === 'done') repaired()
+    },
+    5000,
+    [url, asked, broken],
+  )
   async function ask(kind: Kind) {
     setError('')
-    try {
-      const response = await fetch(`${url}/${kind}`, { method: 'POST', headers: { 'X-Beets-UI': '1' } })
-      if (!response.ok) {
-        const { detail } = await response.json()
-        setError(refused[detail] || 'The importer cannot do this right now. Try again later.')
-      } else setAsked(asked + 1)
-    } catch {
-      setError('No answer from the importer. Trying again is safe.')
-    }
+    const problem = await refusal(`${url}/${kind}`, refused)
+    if (problem) setError(problem)
+    else setAsked(asked + 1)
   }
   if (!broken) return null
   const lacks = [

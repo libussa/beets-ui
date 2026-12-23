@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { CirclePause, Clock3, Download, Inbox, Link, Play, RefreshCw, SkipForward } from 'lucide-react'
-import type { Candidate, Choice, Job } from './data'
+import { type Candidate, type Choice, type Job, post } from './data'
 
 const errors: Record<string, string> = {
   already_decided: 'This attempt was already handled. Review the newer one.',
@@ -27,19 +27,15 @@ export async function request(
   operation: 'accept' | 'as-is' | 'retry' | 'decision',
   body?: object,
 ): Promise<string> {
-  const answer = await post(`/api/jobs/${job.id}/${operation}`, body, operation === 'decision' ? unsaved : unknown)
+  const answer = await send(`/api/jobs/${job.id}/${operation}`, body, operation === 'decision' ? unsaved : unknown)
   return answer.attempt
 }
 
-async function post(url: string, body: object | undefined, unclear: string) {
+async function send(url: string, body: object | undefined, unclear: string) {
   let answer: { attempt: string; detail: string }
   let ok: boolean
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
-      body: body && JSON.stringify(body),
-    })
+    const response = await post(url, body)
     answer = await response.json()
     ok = response.ok
   } catch {
@@ -180,11 +176,11 @@ export function Pause({ paused }: { paused: boolean }) {
   const [sent, setSent] = useState<boolean>()
   const [error, setError] = useState('')
   const waiting = sent !== undefined && sent !== paused
-  async function send(menu: HTMLDetailsElement | null) {
+  async function toggle(menu: HTMLDetailsElement | null) {
     setSent(!paused)
     setError('')
     try {
-      await post('/api/pause', { paused: !paused }, 'No clear answer from the importer. Try again.')
+      await send('/api/pause', { paused: !paused }, 'No clear answer from the importer. Try again.')
       if (menu) menu.open = false // It would cover the notice.
     } catch (problem) {
       setSent(undefined)
@@ -194,7 +190,7 @@ export function Pause({ paused }: { paused: boolean }) {
   const Icon = paused ? Play : CirclePause
   return (
     <>
-      <button className="action" disabled={waiting} onClick={(e) => send(e.currentTarget.closest('details'))}>
+      <button className="action" disabled={waiting} onClick={(e) => toggle(e.currentTarget.closest('details'))}>
         <Icon size={14} /> {paused ? 'Resume imports' : 'Pause imports'}
       </button>
       {error && <p className="problem">{error}</p>}

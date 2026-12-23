@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Trash2, X } from 'lucide-react'
-import { type AlbumDetails, megabytes, type Removal, timestamp, title } from './data'
+import { type AlbumDetails, megabytes, post, type Removal, timestamp, title } from './data'
 
 const errors: Record<string, string> = {
   album_changed: 'This album changed since you opened it. Close it, open it again and check it.',
@@ -47,11 +47,7 @@ export function Delete({
     setError('')
     let problem = 'No clear answer from the importer. Check the library before trying again.'
     try {
-      const response = await fetch(`/api/library/${album.id}/delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
-        body: JSON.stringify({ revision: album.revision }),
-      })
+      const response = await post(`/api/library/${album.id}/delete`, { revision: album.revision })
       const answer = await response.json()
       if (response.ok) return requested(answer.attempt)
       problem = errors[answer.detail] || problem

@@ -101,7 +101,7 @@ time { white-space:nowrap; text-align:right; font-size:12px; color: var(--muted)
 .failed { color:var(--bad) }
 .duplicate { color:var(--purple) }
 .imported { color:var(--good) }
-.ignored,.waiting { color:var(--muted) }
+.waiting { color:var(--muted) }
 aside { position:sticky; top:16px }
 .detail { overflow-wrap:anywhere; --pad:24px }
 .sleeve { padding: var(--pad); gap:20px }

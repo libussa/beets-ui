@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export const labels = {
   needs_review: 'Needs review',
@@ -172,6 +172,75 @@ export function useFeed() {
     }
   }, [])
   return { data, connected, failed }
+}
+
+/** Runs `look` now and whenever `deps` change. It runs again after the delay it
+ * returns, or after `retry` when it throws. */
+export function usePoll(
+  look: (signal: AbortSignal) => Promise<number | void>,
+  retry: number,
+  deps: unknown[],
+  failed?: () => void,
+) {
+  useEffect(() => {
+    const request = new AbortController()
+    const { signal } = request
+    let timer: number
+    async function run() {
+      let delay: number | void
+      try {
+        delay = await look(signal)
+      } catch {
+        if (signal.aborted) return
+        failed?.()
+        delay = retry
+      }
+      if (delay && !signal.aborted) timer = window.setTimeout(run, delay)
+    }
+    run()
+    return () => {
+      request.abort()
+      window.clearTimeout(timer)
+    }
+  }, deps)
+}
+
+/** A change, with the header the backend requires for one. */
+export function post(url: string, body?: object) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
+    body: body && JSON.stringify(body),
+  })
+}
+
+/** Asks the importer for work on an album. Returns why it was not taken, or ''. */
+export async function refusal(url: string, refused: Record<string, string>, body?: object) {
+  try {
+    const response = await post(url, body)
+    if (response.ok) return ''
+    const { detail } = await response.json()
+    return refused[detail] || 'The importer cannot do this right now. Try again later.'
+  } catch {
+    return 'No answer from the importer. Trying again is safe.'
+  }
+}
+
+/** A ref for the search box that “/” moves to, unless something covers the page. */
+export function useSearchKey(covered: unknown) {
+  const search = useRef<HTMLInputElement>(null)
+  const blocked = !!covered
+  useEffect(() => {
+    function keyboard(e: KeyboardEvent) {
+      if (e.key === '/' && !blocked && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault()
+        search.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => window.removeEventListener('keydown', keyboard)
+  }, [blocked])
+  return search
 }
 
 export function relative(iso: string | null) {

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ChevronRight, RefreshCw, Tags } from 'lucide-react'
-import { type AlbumDetails, timestamp } from './data'
+import { type AlbumDetails, refusal, timestamp, usePoll } from './data'
 
 type Change = {
   field: string
@@ -175,48 +175,27 @@ export function Refresh({ album, written }: { album: AlbumDetails; written: () =
   const [wrote, setWrote] = useState(false)
   const [error, setError] = useState('')
   const url = `/api/library/${album.id}/refresh`
-  useEffect(() => {
-    const request = new AbortController()
-    let timer: number
-    async function look() {
-      try {
-        const response = await fetch(url, { signal: request.signal, cache: 'no-store' })
-        if (!response.ok) return // Such as from an older worker
-        const { refresh } = await response.json()
-        setTold(refresh)
-        if (busy(refresh)) timer = window.setTimeout(look, 1000)
-        else if (wrote) {
-          setWrote(false)
-          written()
-        }
-      } catch {
-        if (!request.signal.aborted) timer = window.setTimeout(look, 5000)
+  usePoll(
+    async (signal) => {
+      const response = await fetch(url, { signal, cache: 'no-store' })
+      if (!response.ok) return // Such as from an older worker
+      const { refresh } = await response.json()
+      setTold(refresh)
+      if (busy(refresh)) return 1000
+      if (wrote) {
+        setWrote(false)
+        written()
       }
-    }
-    look()
-    return () => {
-      request.abort()
-      window.clearTimeout(timer)
-    }
-  }, [url, asked])
+    },
+    5000,
+    [url, asked],
+  )
   async function ask(path: string, body?: object) {
     setError('')
-    try {
-      const response = await fetch(url + path, {
-        method: 'POST',
-        headers: { 'X-Beets-UI': '1', 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body),
-      })
-      if (!response.ok) {
-        const { detail } = await response.json()
-        setError(refused[detail] || 'The importer cannot do this right now. Try again later.')
-        return
-      }
-      setWrote(!!body)
-      setAsked(asked + 1)
-    } catch {
-      setError('No answer from the importer. Trying again is safe.')
-    }
+    const problem = await refusal(url + path, refused, body)
+    if (problem) return setError(problem)
+    setWrote(!!body)
+    setAsked(asked + 1)
   }
   if (told === undefined || !album.release_id) return null
   return (

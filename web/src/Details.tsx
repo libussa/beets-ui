@@ -64,8 +64,11 @@ const reasons: Record<string, string> = {
   shared_files: 'Another album uses the files of the existing one. Nothing was imported',
   not_writable: 'Beets may not delete the existing album. Nothing was imported',
 }
+function explain(reason: string) {
+  return reasons[reason] || reason.replaceAll('_', ' ')
+}
 export function description(job: Job) {
-  return (job.reason && (reasons[job.reason] || job.reason.replaceAll('_', ' '))) || labels[job.status]
+  return (job.reason && explain(job.reason)) || labels[job.status]
 }
 export function aside(job: Job) {
   if (!job.set_aside) return ''
@@ -294,7 +297,7 @@ export function JobDetails({
             <li key={index}>
               <strong>{labels[step.status]}</strong>
               <small>{timestamp(step.at)}</small>
-              {step.reason && <p>{reasons[step.reason] || step.reason.replaceAll('_', ' ')}</p>}
+              {step.reason && <p>{explain(step.reason)}</p>}
             </li>
           ))}
         </ol>

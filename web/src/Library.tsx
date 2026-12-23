@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, ChevronRight, FileMusic, Files, Grid2X2, List, ListChecks, Search, X } from 'lucide-react'
-import { type Album, type AlbumDetails, duration, type Job, megabytes, relative, type State, timestamp, title } from './data'
+import { type Album, type AlbumDetails, duration, type Job, megabytes, relative, type State, timestamp, title, useSearchKey } from './data'
 import { Delete, Removed } from './Delete'
 import { Check } from './Check'
 import { Art, Badge, Heading, Release } from './Details'
@@ -36,7 +36,7 @@ export function Library({ data, album, checking }: { data: State; album?: number
   const [found, setFound] = useState<Page>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const search = useRef<HTMLInputElement>(null)
+  const search = useSearchKey(album)
   const event = [data.health.last_event, data.removals[0]?.at].join()
   const [deleting, setDeleting] = useState<string>()
   const removal = data.removals.find((r) => r.id === deleting)
@@ -76,17 +76,6 @@ export function Library({ data, album, checking }: { data: State; album?: number
     const timer = window.setTimeout(() => setAttempt((n) => n + 1), 10000)
     return () => window.clearTimeout(timer)
   }, [failed, attempt])
-
-  useEffect(() => {
-    function keyboard(e: KeyboardEvent) {
-      if (e.key === '/' && !album && !(e.target instanceof HTMLInputElement)) {
-        e.preventDefault()
-        search.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', keyboard)
-    return () => window.removeEventListener('keydown', keyboard)
-  }, [album])
 
   const live = data.actions && !failed
   const albums = live ? found?.albums : data.albums

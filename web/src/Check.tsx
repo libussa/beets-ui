@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleCheck, Folder, RefreshCw } from 'lucide-react'
-import { type Album, megabytes, relative, timestamp, title } from './data'
+import { type Album, megabytes, post, relative, timestamp, title, usePoll } from './data'
 import { Art } from './Details'
 import { Pair } from './Duplicate'
 
@@ -194,32 +194,22 @@ export function Check({ changed }: { changed: string }) {
   const [problem, setProblem] = useState('')
   const [asked, setAsked] = useState(0)
   const running = !!answer?.running
-  useEffect(() => {
-    const request = new AbortController()
-    let timer: number
-    async function refresh() {
-      try {
-        const response = await fetch('/api/scan', { signal: request.signal, cache: 'no-store' })
-        if (!response.ok) throw Error()
-        const next: Answer = await response.json()
-        setAnswer(next)
-        setProblem('')
-        if (next.running) timer = window.setTimeout(refresh, 1500)
-      } catch {
-        if (request.signal.aborted) return
-        setProblem('The importer cannot be reached right now. Trying again…')
-        timer = window.setTimeout(refresh, 10000)
-      }
-    }
-    refresh()
-    return () => {
-      request.abort()
-      window.clearTimeout(timer)
-    }
-  }, [asked])
+  usePoll(
+    async (signal) => {
+      const response = await fetch('/api/scan', { signal, cache: 'no-store' })
+      if (!response.ok) throw Error()
+      const next: Answer = await response.json()
+      setAnswer(next)
+      setProblem('')
+      if (next.running) return 1500
+    },
+    10000,
+    [asked],
+    () => setProblem('The importer cannot be reached right now. Trying again…'),
+  )
   async function start() {
     try {
-      const response = await fetch('/api/scan', { method: 'POST', headers: { 'X-Beets-UI': '1' } })
+      const response = await post('/api/scan')
       if (!response.ok) throw Error()
       setAsked(asked + 1)
     } catch {
