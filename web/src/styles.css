@@ -137,6 +137,9 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .match .tracks summary { padding:7px 0; gap:6px; color:var(--ink) }
 .match .tracks[open] summary > svg { transform:rotate(90deg) }
 .match-data small { font-size:12px }
+.edition .differences { color:var(--gold); line-height:1.45; overflow-wrap:anywhere }
+.edition .chosen { color:var(--good) }
+.match-data pre { max-height:300px; overflow:auto; margin:0 0 8px; padding:10px; border-radius:7px; background:var(--bg); font-size:11px; line-height:1.5 }
 .tracks ol { padding:0 0 8px }
 .tracks li { display:grid; grid-template-columns:minmax(22px,auto) minmax(0,1fr) auto; gap:9px; padding:5px 0; font-size:12px; line-height:1.4; font-variant-numeric:tabular-nums }
 .tracks li strong { display:block; font-size:12px }

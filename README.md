@@ -34,12 +34,14 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
 
 - **Inbox** shows the latest attempt for each source. Open an album to
   inspect the outcome, source, timeline and available candidates. Percentages
-  show similarity derived from Beets distance. Expand a release to compare
+  show similarity derived from Beets distance. The line below names where the
+  release differs from your files, most costly first. A value that the file
+  tags or the origin file agree with is left out. Expand a release to compare
   it with the file tags and origin metadata, see how many points each
   difference costs, and check matched, missing and extra tracks. Highlighted
   rows are the fields Beets penalized. It scores the tags used for matching,
   which can include origin values and your configured preferences. Links open the release page or a
-  prefilled MusicBrainz search.
+  prefilled MusicBrainz search. **Beets evidence** holds the raw report.
 - **Import this release** appears on MusicBrainz candidates when the worker
   is configured and the reviewed files can be verified. Confirm it, then
   follow the outcome at the top of the page. A changed source or release

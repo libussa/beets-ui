@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { Accept, AsIs, Decide, Retry } from './Accept'
-import { Comparison, SearchLinks } from './Compare'
+import { Comparison, differences, SearchLinks } from './Compare'
 import { Outcome } from './Delete'
 import { Duplicates } from './Duplicate'
 import { type Album, attention, type Candidate, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
@@ -136,12 +136,16 @@ function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted:
     match.edition,
     match.tracks && match.tracks + ' tracks',
   ]
+  const found = differences(job, match)
+  const chosen = job.status === 'imported' && !!match.release_id && match.release_id === job.release_id
   return (
     <details className="match" open={job.reason === 'release_loaded'}>
       <summary>
         <span className="edition">
           <strong>{match.title || match.artist || 'Unknown release'}</strong>
           <small>{fields.filter(Boolean).join(' · ') || match.artist}</small>
+          {chosen && <small className="chosen">Imported release</small>}
+          {found.length > 0 && <small className="differences">{found.join(' · ')}</small>}
         </span>
         <span className="score" title={'Similarity · Beets distance ' + match.distance.toFixed(4)}>
           {similarity.toFixed(1)}%

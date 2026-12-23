@@ -10,9 +10,15 @@ test('inspect a recommendation and distinguish other review outcomes', async ({ 
   await expect(
     details.getByRole('region', { name: 'Outcome' }).getByText('No strong match'),
   ).toBeVisible()
+  // Without opening it. The origin file agrees on the label and catalog number.
+  await expect(details.locator('.differences').first()).toHaveText(
+    '1 track differs in duration (up to 0:49), title · Year 2024 → 2023 · Country US → GB',
+  )
   await details.getByText('83.7%').click()
+  await details.getByText('Beets evidence').filter({ visible: true }).click()
+  await expect(details.locator('pre').filter({ visible: true })).toContainText('"distance": 0.163')
   await expect(
-    details.getByText('Differences — track details −6.3, year −6.0, country −4.0'),
+    details.getByText('Score — track details −6.3, year −6.0, country −4.0'),
   ).toBeVisible()
   await expect(details.getByRole('row', { name: 'Year 2024 2024 2023 −6.0' })).toBeVisible()
   await expect(details.getByRole('row', { name: 'Catalog no. – SF-024 SF-024', exact: true })).toBeVisible()
@@ -31,7 +37,7 @@ test('inspect a recommendation and distinguish other review outcomes', async ({ 
     /query=catno%3A%22SF-024%22&type=release/,
   )
   await details.getByText('Source details').click()
-  await expect(details.getByText('medium')).toBeVisible()
+  await expect(details.getByText('Recommendationmedium')).toBeVisible()
   await page.getByRole('button', { name: /Parallel Lines/ }).click()
   await expect(details.getByRole('link', { name: /Album #487/ })).toBeVisible()
   await page.keyboard.press('/')

@@ -35,6 +35,51 @@ function points(weight: number | null) {
   return weight === null ? 'penalized' : '−' + (100 * weight).toFixed(1)
 }
 
+// Values that cannot be equal by accident once case, accents and marks are gone.
+function plain(value: string | number) {
+  return String(value).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+}
+const always = ['artist', 'title', 'year', 'country', 'catalog']
+
+/** How a release differs from the files, most costly first. A value that either
+ * the tags or the origin file agree with is not a difference. */
+export function differences(job: Job, match: Candidate) {
+  const cost = new Map(match.penalties.map((p) => [p.name, p.weight ?? 0]))
+  const found: [number, string][] = []
+  for (const [key, name, penalty] of fields) {
+    const known = [job.origin_tags?.[key], job.tags?.[key]].filter((value) => !!value)
+    const offered = match[key]
+    if (!known.length || !offered || !(always.includes(key) || cost.has(penalty))) continue
+    if (known.every((value) => plain(value!) !== plain(offered)))
+      found.push([cost.get(penalty) ?? 0, `${name} ${known[0]} → ${offered}`])
+  }
+  if (match.missing?.length) found.push([cost.get('missing_tracks') ?? 0, match.missing.length + ' missing'])
+  if (match.extra?.length) found.push([cost.get('unmatched_tracks') ?? 0, match.extra.length + ' extra'])
+  const tracks = match.mapping.filter((track) => track.penalties.length)
+  if (tracks.length) {
+    const gaps = tracks.map((t) => (t.length && t.target_length ? Math.abs(t.length - t.target_length) : 0))
+    const gap = duration(Math.max(...gaps))
+    const kinds = [...new Set(tracks.flatMap((track) => track.penalties))].map((kind) =>
+      kind === 'track_length' && gap ? `duration (up to ${gap})` : penaltyName(kind),
+    )
+    const count = tracks.length === 1 ? '1 track differs' : tracks.length + ' tracks differ'
+    found.push([cost.get('tracks') ?? 0, `${count} in ${kinds.join(', ')}`])
+  }
+  return found.sort((a, b) => b[0] - a[0]).map(([, text]) => text)
+}
+
+function Evidence({ job, match }: { job: Job; match: Candidate }) {
+  return (
+    <details className="tracks">
+      <summary>
+        <ChevronRight size={14} />
+        Beets evidence
+      </summary>
+      <pre tabIndex={0}>{JSON.stringify({ recommendation: job.recommendation, ...match }, null, 2)}</pre>
+    </details>
+  )
+}
+
 function Fields({ job, match }: { job: Job; match: Candidate }) {
   if (!job.tags) return null
   const penalized = new Map(match.penalties.map((p) => [p.name, p.weight]))
@@ -132,7 +177,7 @@ export function Comparison({ job, match }: { job: Job; match: Candidate }) {
     <>
       {match.penalties.length > 0 && (
         <p>
-          Differences —{' '}
+          Score —{' '}
           {match.penalties
             .map((p) => penaltyName(p.name) + (p.weight === null ? '' : ' ' + points(p.weight)))
             .join(', ')}
@@ -140,6 +185,7 @@ export function Comparison({ job, match }: { job: Job; match: Candidate }) {
       )}
       <Fields job={job} match={match} />
       <Tracks match={match} />
+      <Evidence job={job} match={match} />
     </>
   )
 }

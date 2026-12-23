@@ -258,7 +258,7 @@ maintenance scans read-only until the user chooses an action.
   dates, original tags, selected release, automatic or manual decision and
   before/after metadata. Collect the evidence from v0.1 onward. Label missing
   historical information as unknown.
-- **Explain the match** — Show significant differences alongside similarity,
+- **Explain the match** — **Done on the bench.** Show significant differences alongside similarity,
   including title, artist, duration, year, country and catalog number. Keep
   raw Beets evidence available for investigation.
 - **Keyboard review** — J/K for next/previous, 1–9 for candidates, Enter for
