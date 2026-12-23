@@ -103,10 +103,14 @@ export function Notices({ data }: { data: State }) {
                 <strong>Pausing imports…</strong> An import that is running finishes first, and another may still
                 start.
               </>
-            ) : (
+            ) : importer === 'held' ? (
               <>
                 <strong>Imports are paused.</strong> New downloads wait until you resume. Anything you ask for here
                 still runs.
+              </>
+            ) : (
+              <>
+                <strong>A pause was asked for.</strong> Whether the importer holds new downloads back is not known.
               </>
             )}
           </span>

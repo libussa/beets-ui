@@ -478,7 +478,7 @@ test('match everything that was never matched, and stop when the worker is down'
 })
 
 test('say when a pause does not hold, and when an import may be stuck', async ({ page }) => {
-  let importer = 'free'
+  let importer: string | null = null
   await page.route('**/api/state', async (route) => {
     const state = await (await route.fetch()).json()
     const job = state.jobs.find((job: { status: string }) => job.status === 'importing')
@@ -486,6 +486,10 @@ test('say when a pause does not hold, and when an import may be stuck', async ({
     await route.fulfill({ json: { ...state, paused: true, importer } })
   })
   await page.goto('/')
+  await expect(page.getByText('A pause was asked for.')).toBeVisible()
+  await expect(page.getByText('Imports are paused')).toHaveCount(0)
+  importer = 'free'
+  await page.reload()
   await expect(page.getByText('Pausing imports…')).toBeVisible()
   await expect(page.getByText('An import may be stuck.')).toHaveCount(0)
   importer = 'down'
