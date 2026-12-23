@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -13,6 +14,7 @@ from uuid import UUID, uuid4
 import yaml
 from beets import plugins, ui
 from beets.importer import DuplicateAction
+from beets.importer.tasks import MULTIDISC_PATTERNS
 from beets.library import Item
 from beets.util import get_most_common_tags
 
@@ -143,7 +145,7 @@ def content(folder):
 def reviewable(job, task):
     """The content hash behind the reported evidence, if it can be accepted."""
     folder = Path(job["source"])
-    if len(task.paths) > 1 or not any(c["release_id"] for c in job["candidates"]):
+    if not job["whole"] or not any(c["release_id"] for c in job["candidates"]):
         return None
     try:
         digest = content(folder)
@@ -183,7 +185,22 @@ def release_id(info):
     return info.album_id if info.data_source == "MusicBrainz" else None
 
 
-def candidate(match):
+def whole(folder, paths):
+    """Whether the source holds all of the album. Beets joins discs in sibling
+    folders and names the first, or sees one disc if given only that folder."""
+    if not all(path.is_relative_to(folder) for path in paths):
+        return False
+    for pattern in MULTIDISC_PATTERNS:
+        if match := pattern.match(folder.name):
+            disc = re.compile(re.escape(match[1]) + r"\d", re.IGNORECASE)
+            return not any(
+                path != folder and path.is_dir() and disc.match(path.name)
+                for path in folder.parent.iterdir()
+            )
+    return True
+
+
+def candidate(match, folder):
     info = match.info
     url = info.data_url or ""
     return {
@@ -200,19 +217,26 @@ def candidate(match):
         ],
         "mapping": [
             {
-                **source_track(item),
+                **source_track(item, folder),
                 **release_track(track),
                 "penalties": list(match.distance.tracks[track].keys()),
             }
             for item, track in match.mapping.items()
         ],
         "missing": [release_track(track) for track in match.extra_tracks],
-        "extra": [source_track(item) for item in match.extra_items],
+        "extra": [source_track(item, folder) for item in match.extra_items],
     }
 
 
-def source_track(item):
-    return {"file": item.filepath.name, "title": item.title, "length": item.length}
+def source_track(item, folder):
+    # Discs can repeat file names, so keep the path within the source.
+    path = item.filepath
+    inside = path.is_relative_to(folder)
+    return {
+        "file": str(path.relative_to(folder)) if inside else path.name,
+        "title": item.title,
+        "length": item.length,
+    }
 
 
 def release_track(track):
@@ -296,6 +320,7 @@ class InboxPlugin(plugins.BeetsPlugin):
             # Another plugin may already have replaced the tags on task.items.
             items = [Item.from_path(item.path) for item in task.items]
             job.update(source_data(folder, items))
+            job["whole"] = whole(folder, [Path(os.fsdecode(p)) for p in task.paths])
             self.pending[task] = job
             self.errors.active[task] = False
             emit(job, "matching", None if job["origin"] else "missing_origin")
@@ -307,10 +332,10 @@ class InboxPlugin(plugins.BeetsPlugin):
         job = self.pending[task]
         provider_error = self.errors.active.pop(task, False)
         job.update(
-            candidates=[candidate(c) for c in task.candidates],
+            candidates=[candidate(c, Path(job["source"])) for c in task.candidates],
             recommendation=task.rec.name if task.rec is not None else None,
             decision="manual"
-            if hasattr(session, "job")
+            if getattr(session, "release", None)
             else "automatic"
             if session.config["quiet"]
             else None,
@@ -334,7 +359,7 @@ class InboxPlugin(plugins.BeetsPlugin):
             # The event has no task parameter. Beets passes the task's album object.
             if getattr(task, "album", None) is album:
                 del self.pending[task]
-                if "accepts" in job:
+                if "request" in job:
                     # The worker checks the files before calling this imported.
                     job["receipt"] = album.id
                     publish(job["id"] + ".json", job)
@@ -405,6 +430,14 @@ def historical(log, root, albums):
         kind, _, name = line.partition(" ")
         if kind in ("skip", "duplicate-skip") and name:
             path = Path(name)
+            # Beets logs every folder of an album that has several.
+            first, *rest = map(Path, name.split("; "))
+            if (
+                rest
+                and not path.exists()
+                and all(p.is_relative_to(first) for p in rest)
+            ):
+                path = first
             if (
                 path.is_absolute()
                 and path.resolve().is_relative_to(root)
@@ -430,7 +463,7 @@ def historical(log, root, albums):
                 and not p.is_symlink()
             ]
             if items:
-                job.update(source_data(path, items))
+                job.update(source_data(path, items), whole=whole(path, [path]))
                 matches = [
                     a.id
                     for a in albums

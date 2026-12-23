@@ -17,7 +17,7 @@ import {
   SkipForward,
   X,
 } from 'lucide-react'
-import { Accept } from './Accept'
+import { Accept, Retry } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
 import { type Album, type Candidate, type Job, labels, summary, timestamp, title } from './data'
 
@@ -34,6 +34,7 @@ const icons = {
 }
 const reasons: Record<string, string> = {
   weak: 'No strong match',
+  strong_match: 'Strong match, ready to import',
   no_match: 'No candidates found',
   source_changed: 'Source files changed',
   provider_failure: 'Metadata lookup failed',
@@ -181,6 +182,7 @@ export function JobDetails({
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
         {job.status === 'needs_review' && <SearchLinks job={job} />}
+        {accepted && job.retryable && <Retry job={job} requested={accepted} />}
       </section>
       {job.candidates.length > 0 && (
         <section className="matches">
@@ -191,7 +193,11 @@ export function JobDetails({
             <Match job={job} match={match} accepted={accepted} key={index} />
           ))}
           {accepted && job.current && job.status === 'needs_review' && !job.acceptable && (
-            <p className="note">Run this import again in Beets before choosing a release here.</p>
+            <p className="note">
+              {job.retryable && (job.whole === null || job.reason?.startsWith('source_'))
+                ? 'Match again before choosing a release here.'
+                : 'These releases cannot be imported from here. Use Beets directly.'}
+            </p>
           )}
         </section>
       )}

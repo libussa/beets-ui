@@ -135,15 +135,16 @@ Discogs results have only been exercised with demo data.
 
 Accepting a reviewed MusicBrainz release through a private HTTP worker,
 [verified](observer/worker_check.py) against repeats, changed sources,
-duplicates and imports killed at each stage.
+duplicates and imports killed at each stage. Matching a source again,
+including historical skips, for a fresh review that never imports by itself.
 
 **Decision** — `beet worker` is a plugin command with a small HTTP API, not a
 command directory. A request made while Beets is down fails at once instead
 of running unexpectedly later. Outcomes return through the report feed.
 
-**Next** — Retry matching, then ignore, defer and import as-is. Accept a
-release that was not among the candidates. Support albums split over disc
-folders.
+**Next** — Ignore, defer and import as-is. Accept a release that was not
+among the candidates. Retry failed lookups automatically with bounded
+backoff. Support albums whose discs are in sibling folders.
 
 - Compare source tags and origin metadata with ranked candidates. Highlight
   track mapping, durations, missing tracks, year, country, label, catalog

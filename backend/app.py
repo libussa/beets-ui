@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
@@ -82,25 +82,36 @@ class Accept(BaseModel):
     release: UUID
 
 
-@app.post("/api/jobs/{job}/accept", status_code=202)
-async def accept(
-    job: Annotated[str, PathParam(pattern=r"^[\w-]{1,64}$")],
-    body: Accept,
-    x_beets_ui: Annotated[str | None, Header()] = None,
-):
-    """Forward one typed request. The worker decides whether it is still valid."""
+JobId = Annotated[str, PathParam(pattern=r"^[\w-]{1,80}$")]
+
+
+def same_site(x_beets_ui: Annotated[str | None, Header()] = None):
     # Another site cannot set this header without a preflight, which fails here.
     if not x_beets_ui:
         raise HTTPException(403, "missing_header")
+
+
+@app.post("/api/jobs/{job}/accept", status_code=202, dependencies=[Depends(same_site)])
+async def accept(job: JobId, body: Accept):
+    return await request("accept", job, str(body.release))
+
+
+@app.post("/api/jobs/{job}/retry", status_code=202, dependencies=[Depends(same_site)])
+async def retry(job: JobId):
+    return await request("retry", job)
+
+
+async def request(operation, job, release=None):
+    """Forward one typed request. The worker decides whether it is still valid."""
     if app.state.data["demo"]:
-        return {"attempt": demo_accept(job, str(body.release))}
+        return {"attempt": demo_request(job, release)}
     if not app.state.worker:
         raise HTTPException(404, "actions_disabled")
     try:
         async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
             response = await client.post(
-                app.state.worker.rstrip("/") + "/accept",
-                json={"job": job, "release": str(body.release)},
+                f"{app.state.worker.rstrip('/')}/{operation}",
+                json={"job": job} | ({"release": release} if release else {}),
                 headers={
                     "Authorization": f"Bearer {os.getenv('BEETS_UI_WORKER_TOKEN', '')}"
                 },
@@ -117,7 +128,7 @@ async def accept(
     return {"attempt": answer["attempt"]}
 
 
-def demo_accept(job, release):
+def demo_request(job, release):
     jobs, snapshot = app.state.demo
 
     def refresh():
@@ -128,7 +139,7 @@ def demo_accept(job, release):
         demo.finish(attempt)
         refresh()
 
-    attempt = demo.accept(jobs, job, release)
+    attempt = demo.request(jobs, job, release)
     refresh()
     asyncio.get_running_loop().call_later(2, finish)
     return attempt.id

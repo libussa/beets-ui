@@ -113,9 +113,9 @@ and PNG covers up to 8 MiB. Embedded art is not extracted.
 ## Accept a reviewed release
 
 [worker.py](../observer/worker.py) is a second plugin in the observer
-directory. `beet worker` serves one private HTTP operation, accepting a
-listed MusicBrainz release for a reported attempt. It needs the `inbox`
-plugin, and this configuration.
+directory. `beet worker` serves two private HTTP operations. One accepts a
+listed MusicBrainz release for a reported attempt, the other matches its
+source again. It needs the `inbox` plugin, and this configuration.
 
 ```yaml
 plugins: inbox worker
@@ -134,8 +134,8 @@ worker:
   containers, set `host` to `0.0.0.0` and share an internal network that
   holds only these two. Never publish the port.
 
-The attempt report is the only record. A repeated request returns the same
-attempt. Each import runs in its own Beets process under the lock, because
+The attempt report is the only record. An attempt can be followed once,
+by an accept or a new match, and a repeated request returns the same answer. Each import runs in its own Beets process under the lock, because
 some plugins finish their work on exit. Once the release is fetched, the
 worker hashes every file in the source and compares the album fields and
 track mapping with the review. Any difference returns to review. A change
@@ -148,9 +148,15 @@ are always skipped, whatever `duplicate_action` says. A source that library
 entries already name is refused, because Beets would replace them.
 
 The observer records that hash when a task stays for review, which reads the
-whole source once. Reports without it cannot be accepted. This covers
-historical skips, sources with links, and albums spread over several disc
-folders. Run the import again in Beets to get a fresh review.
+whole source once. Reports without it cannot be accepted, such as
+historical skips. Match them again to get a fresh review. Sources with links
+never qualify.
+
+Matching again skips every album, whatever the match, and leaves the library
+and Beets' import history alone. A failed lookup is not retried on its own.
+Discs inside one album folder are treated as one source. Discs in sibling
+folders are not, because the report names only the first. Import those with
+Beets directly.
 
 Imported albums and tracks carry the attempt in a `beets_ui_attempt` library
 attribute, never in the files. An import is reported as successful only
@@ -161,7 +167,8 @@ is gone. A request that had not started is marked interrupted and is not
 replayed.
 
 **A partial import needs manual cleanup.** Beets adds the album before it
-copies files, so its entries can still name the original download. Remove
+copies files, so its entries can still name the original download. Until it
+is gone, the worker refuses to match or import that source again. Remove
 the album without `-d`, which would delete those files. Copies already made
 stay in the music directory.
 
@@ -183,6 +190,8 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `POST /api/jobs/{id}/accept` takes `{"release": UUID}` and requires an
   `X-Beets-UI` header, which other sites cannot send. It returns the new
   attempt, or 404 when no worker is configured.
+- `POST /api/jobs/{id}/retry` takes no body, needs the same header and
+  answers the same way.
 - `GET /api/art/{name}` serves hash-named covers from the feed only.
 
 Health reports observation times and feed/database errors. It cannot prove

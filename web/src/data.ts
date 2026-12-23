@@ -65,6 +65,8 @@ export type Job = Metadata &
     history: Step[]
     current: boolean
     acceptable: boolean
+    retryable: boolean
+    whole: boolean | null
   }
 export type State = {
   demo: boolean

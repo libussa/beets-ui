@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +27,7 @@ parts = {
     "crashes": ["KillEarly", "KillCopy", "KillDone"],
     "restarts": ["KillBoth", "Replaced", "Stolen", "Twin", "Waiting"],
     "plugins": ["Converted"],
+    "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -52,7 +54,7 @@ if part == "plugins":
     settings = (
         (config / "config.yaml")
         .read_text()
-        .replace("crash inbox", "crash convert zero inbox")
+        .replace("crash inbox", "crash failing convert zero inbox")
     )
     (config / "config.yaml").write_text(
         settings
@@ -61,6 +63,16 @@ if part == "plugins":
     )
 (config / "lock").touch()
 (config / "plugins").mkdir()
+(config / "plugins/failing.py").write_text("""
+from beets.metadata_plugins import MetadataSourcePlugin
+class FailingPlugin(MetadataSourcePlugin):
+    def album_for_id(self, album_id):
+        return None
+    track_for_id = album_for_id
+    def candidates(self, *args, **kwargs):
+        raise RuntimeError("expired token")
+    item_candidates = candidates
+""")
 (config / "plugins/crash.py").write_text("""
 import os, signal
 from pathlib import Path
@@ -106,13 +118,14 @@ def jobs(name):
     found = [
         json.loads(p.read_bytes()) for p in feed.glob("*.json") if p.stat().st_size
     ]
-    found = [j for j in found if Path(j["source"]).name == name]
+    found = [j for j in found if Path(j.get("source", "")).name == name]
     return sorted(found, key=lambda j: j["history"][-1]["at"])
 
 
 def post(job, key, token="secret"):
+    # Without a release, match again.
     request = urllib.request.Request(
-        "http://127.0.0.1:8338/accept",
+        "http://127.0.0.1:8338/" + ("accept" if key else "retry"),
         json.dumps({"job": job, "release": key}).encode(),
         {"Authorization": "Bearer " + token},
     )
@@ -158,14 +171,34 @@ def albums():
     return sum(row.startswith('INSERT INTO "albums"') for row in rows)
 
 
+if part == "retries":
+    catalog["search"] |= {"Down": "error", "Strong": []}
+    releases[ids["Strong"]] = release("Strong")
 save()
 for name in names:
     source(name)
+if part == "retries":
+    shutil.copytree("/downloads/Skipped", "/downloads/Boxed")
+    for name in ("Discs", "Siblings", "Boxed"):
+        for n in (1, 2):
+            disc = Path("/downloads", name, f"CD{n}")
+            disc.mkdir()
+            (disc.parent / f"{n}.flac").rename(disc / "01.flac")
+    Path("/downloads/Siblings").rename("/downloads/Box")
+    for n in (1, 2):
+        Path(f"/downloads/Box/CD{n}").rename(f"/downloads/Siblings CD{n}")
+    Path("/downloads/Box").rmdir()
+    catalog["search"]["Siblings CD1"] = catalog["search"].pop("Siblings")
+    save()
 downloads = file_hashes(Path("/downloads"))
-subprocess.run(
-    ["beet", "import", "-q", *[f"/downloads/{n}" for n in names]], check=True
-)
-assert all(jobs(n)[-1]["content"] for n in names) and albums() == 0
+if part == "retries":
+    subprocess.run(["beet", "import", "-q", "/downloads"], check=True)
+else:
+    subprocess.run(
+        ["beet", "import", "-q", *[f"/downloads/{n}" for n in names]], check=True
+    )
+    assert all(jobs(n)[-1]["content"] for n in names)
+assert albums() == 0
 
 # No lock file or no token: refuse to start.
 assert subprocess.run(["beet", "worker"], check=False).returncode
@@ -339,9 +372,91 @@ def restarts():
 
 
 def with_plugins():
+    # The other provider fails, but MusicBrainz still answers.
+    status, reason, job = retry(jobs("Converted")[-1]["id"])
+    assert (status, reason) == ("needs_review", "weak") and job["candidates"]
     assert accept("Converted")[0] == "imported"
     [first, _] = Path("/music").rglob("*.mp3")
     assert not Item.from_path(os.fsencode(first)).mb_albumid
+
+
+def retry(job):
+    status, attempt = post(job, None)
+    assert status == 202, attempt
+    return outcome(attempt)
+
+
+def retries():
+    down = jobs("Down")[-1]
+    assert down["history"][-1]["reason"] == "provider_failure"
+    assert retry(down["id"])[:2] == ("failed", "provider_failure")
+    catalog["search"] |= {
+        "Down": [ids["Down"], spare],
+        "Strong": [ids["Strong"]],
+    }
+    save()
+    again = jobs("Down")[-1]["id"]
+    status, reason, job = retry(again)
+    assert (status, reason) == ("needs_review", "weak") and len(job["candidates"]) == 2
+    assert post(again, None) == (202, job["id"])
+    assert post(again, ids["Down"]) == (409, "already_decided")
+    assert post(down["id"], None)[0] == 202  # Repeats its first answer
+    assert accept("Down")[0] == "imported"
+    assert post(jobs("Down")[-1]["id"], None) == (409, "not_retryable")
+
+    # A strong match still waits for the user.
+    count = albums()
+    status, reason, job = retry(jobs("Strong")[-1]["id"])
+    assert (status, reason) == ("needs_review", "strong_match") and albums() == count
+    assert job["recommendation"] == "strong" and accept("Strong")[0] == "imported"
+
+    # Discs under one folder are one source. Sibling folders are not.
+    _, reason, job = retry(jobs("Discs")[-1]["id"])
+    assert reason == "weak"
+    mapping = job["candidates"][0]["mapping"]
+    assert {(t["file"], t["target"]) for t in mapping} == {
+        ("CD1/01.flac", "Sun"),
+        ("CD2/01.flac", "Moon"),
+    }
+    assert accept("Discs")[0] == "imported"
+    siblings = jobs("Siblings CD1")[-1]
+    assert len(siblings["candidates"][0]["mapping"]) == 2 and not siblings["content"]
+    assert post(siblings["id"], None) == (409, "not_retryable")
+    # Given one disc on its own, Beets does not know about the other.
+    subprocess.run(
+        ["beet", "import", "-q", "-I", "/downloads/Siblings CD1"], check=True
+    )
+    alone = jobs("Siblings CD1")[-1]
+    assert alone["id"] != siblings["id"] and not alone["content"]
+    assert post(alone["id"], None) == (409, "not_retryable")
+
+    # Both copies are in the library but one is damaged. Neither a new match nor
+    # another release may import the same download beside it.
+    plan.write_text("files truncate")
+    status, reason, job = accept("Broken")
+    assert (status, reason) == ("failed", "partial_import")
+    again = retry(jobs("Broken")[-1]["id"])
+    assert again[:2] == ("failed", "partial_import")
+    assert again[2]["duplicates"] == job["duplicates"]
+    assert post(again[2]["id"], spare) == (409, "unknown_release")
+
+    # A skip from before the observer, known only from the watcher's log.
+    for path in feed.glob("*.json"):
+        if path.stat().st_size and b"/Skipped" in path.read_bytes():
+            path.unlink()
+    (config / "skips").write_text(
+        "skip /downloads/Skipped\nskip /downloads/Missing\n"
+        "skip /downloads/Boxed; /downloads/Boxed/CD1; /downloads/Boxed/CD2\n"
+    )
+    subprocess.run(
+        ["beet", "inbox-snapshot", "--skip-log", "/config/skips"], check=True
+    )
+    skips = json.loads((feed / "library.json").read_bytes())["skips"]
+    old = {Path(s["source"]).name: s["id"] for s in skips}
+    assert post(old["Skipped"], ids["Skipped"]) == (409, "not_reviewable")
+    assert "Boxed" in old
+    assert retry(old["Missing"])[:2] == ("needs_review", "source_missing")
+    assert retry(old["Skipped"])[1] == "weak" and accept("Skipped")[0] == "imported"
 
 
 plan = config / "crash"
@@ -352,6 +467,7 @@ worker = start()
     "crashes": crashes,
     "restarts": restarts,
     "plugins": with_plugins,
+    "retries": retries,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

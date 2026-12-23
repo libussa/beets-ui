@@ -44,6 +44,10 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   is configured and the reviewed files can be verified. Confirm it, then
   follow the outcome at the top of the page. A changed source or release
   returns to review, and an album already in the library is never replaced.
+- **Match again** repeats the search for an album that needs attention, also
+  with the worker. It refreshes the review and never imports, even when the
+  new match is strong. Use it after a failed lookup, a changed source or an
+  old skip.
 - **Activity** retains earlier attempts and successful imports. Filter by
   status or press `/` to search. Open the header indicator for feed errors
   and the last observed import and snapshot times. A connected browser

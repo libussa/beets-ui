@@ -173,6 +173,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
   const accepted = data.actions
     ? (id: string) => {
         setAttempt(id)
+        setSelected(id)
         close()
       }
     : null

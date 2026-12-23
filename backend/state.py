@@ -107,6 +107,8 @@ class Job(Metadata):
     fingerprint: str | None = None
     # Hash of the reviewed files. Only the observer sets it, on eligible reviews.
     content: str | None = None
+    # Whether the source holds every file of the album. Unknown before matching.
+    whole: bool | None = None
     origin: bool | None = None
     tags: Tags | None = None
     origin_tags: Tags | None = None
@@ -154,6 +156,11 @@ def state(jobs, snapshot, errors=0, demo=False):
                 acceptable=job.source not in seen
                 and latest.status in ("needs_review", "failed")
                 and bool(job.content),
+                retryable=job.source not in seen
+                and latest.status in ("needs_review", "failed", "duplicate")
+                # A logged skip has no time. Its missing source is long gone.
+                and not (latest.reason == "source_missing" and not latest.at)
+                and (not job.fingerprint if job.whole is None else job.whole),
             )
         )
         seen.add(job.source)

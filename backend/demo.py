@@ -89,13 +89,13 @@ def metadata(i):
     }
 
 
-def accept(jobs, key, release):
+def request(jobs, key, release):
     job = next(job for job in jobs if job.id == key)
     attempt = job.model_copy(
         update={
-            "id": f"accepted-{len(jobs)}",
+            "id": f"requested-{len(jobs)}",
             "release_id": release,
-            "decision": "manual",
+            "decision": "manual" if release else None,
             "history": [Step(at=datetime.now(UTC), status="queued")],
         }
     )
@@ -104,6 +104,12 @@ def accept(jobs, key, release):
 
 
 def finish(attempt):
+    if not attempt.release_id:
+        reason = "weak" if attempt.candidates else "no_match"
+        attempt.history.append(
+            Step(at=datetime.now(UTC), status="needs_review", reason=reason)
+        )
+        return
     attempt.history.append(Step(at=datetime.now(UTC), status="imported"))
     attempt.album_id = 700
 

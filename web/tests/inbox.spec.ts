@@ -84,8 +84,22 @@ test('phone detail opens over the inbox and returns to the list', async ({ page 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })
 
+test('match an album again and return to its new review', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Feu de nuit/ }).click()
+  await page.getByRole('complementary').getByRole('button', { name: 'Match again' }).click()
+  const status = page.getByRole('status')
+  await expect(status).toContainText('Queued')
+  await expect(status).toContainText('Needs review')
+  const row = page.getByRole('button', { name: /Feu de nuit/ })
+  await expect(row).toHaveCount(1)
+  await expect(row).toHaveAttribute('aria-pressed', 'true')
+  await expect(row).toContainText('Just now')
+})
+
 test('confirm a release, follow its import and report a stopped worker', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: /Soft Geometry/ }).click()
   const details = page.getByRole('complementary')
   await details.getByText('79.8%').click()
   await details.getByRole('button', { name: 'Import this release' }).click()

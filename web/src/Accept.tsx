@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Download } from 'lucide-react'
+import { Download, RefreshCw } from 'lucide-react'
 import type { Candidate, Job } from './data'
 
 const errors: Record<string, string> = {
-  already_decided: 'Another release was already chosen for this attempt.',
+  already_decided: 'This attempt was already handled. Review the newer one.',
   superseded: 'There is a newer attempt for this album. Review that one.',
   not_reviewable: 'This attempt can no longer be accepted.',
+  not_retryable: 'This source cannot be matched again from here.',
   unknown_job: 'The importer has no record of this attempt.',
   unknown_release: 'This release was not part of the review.',
   worker_unavailable: 'The importer is not running. Nothing was imported.',
@@ -15,6 +16,48 @@ const unknown = 'No clear answer from the importer. Trying again is safe and nev
 
 function files(count: number) {
   return count === 1 ? '1 file' : count + ' files'
+}
+
+/** Returns the new attempt, or throws an explanation for the user. */
+async function request(job: Job, operation: 'accept' | 'retry', body?: object): Promise<string> {
+  let answer: { attempt: string; detail: string }
+  let ok: boolean
+  try {
+    const response = await fetch(`/api/jobs/${job.id}/${operation}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
+      body: body && JSON.stringify(body),
+    })
+    answer = await response.json()
+    ok = response.ok
+  } catch {
+    throw Error(unknown)
+  }
+  if (!ok) throw Error(errors[answer.detail] || unknown)
+  return answer.attempt
+}
+
+export function Retry({ job, requested }: { job: Job; requested: (attempt: string) => void }) {
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  async function send() {
+    setSending(true)
+    setError('')
+    try {
+      requested(await request(job, 'retry'))
+    } catch (problem) {
+      setError((problem as Error).message)
+      setSending(false)
+    }
+  }
+  return (
+    <div className="retry">
+      <button className="action" disabled={sending} onClick={send}>
+        <RefreshCw size={14} /> {sending ? 'Requesting…' : 'Match again'}
+      </button>
+      {error && <p className="problem">{error}</p>}
+    </div>
+  )
 }
 
 export function Accept({
@@ -33,18 +76,11 @@ export function Accept({
     setSending(true)
     setError('')
     try {
-      const response = await fetch(`/api/jobs/${job.id}/accept`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
-        body: JSON.stringify({ release: match.release_id }),
-      })
-      const answer = await response.json()
-      if (response.ok) return accepted(answer.attempt)
-      setError(errors[answer.detail] || unknown)
-    } catch {
-      setError(unknown)
+      accepted(await request(job, 'accept', { release: match.release_id }))
+    } catch (problem) {
+      setError((problem as Error).message)
+      setSending(false)
     }
-    setSending(false)
   }
   if (!confirming)
     return (

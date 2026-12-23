@@ -23,7 +23,7 @@ check() {
 
 pids=()
 check check.py & pids+=($!)
-for part in requests changes crashes restarts plugins; do
+for part in requests changes crashes restarts plugins retries; do
     check worker_check.py "$part" & pids+=($!)
 done
 status=0

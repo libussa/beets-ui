@@ -1,4 +1,5 @@
-"""Private worker for Beets 2.15.0. Imports a release the user has reviewed.
+"""Private worker for Beets 2.15.0. Imports a release the user has reviewed,
+or matches a source again for another review.
 
 `beet worker` serves requests and runs one import at a time. Each import gets
 its own Beets process, because some plugins only finish their work on exit.
@@ -22,6 +23,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from beets import config, logging, plugins, ui
+from beets.autotag.match import Recommendation
 from beets.dbcore.query import PathQuery
 from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
@@ -50,7 +52,9 @@ def attempts():
 
 
 def reviewed(job, release):
-    return next((c for c in job["candidates"] if c["release_id"] == release), None)
+    return next(
+        (c for c in job.get("candidates", []) if c["release_id"] == release), None
+    )
 
 
 def shown(match):
@@ -69,17 +73,33 @@ def shown(match):
     return {**match, **lists, "distance": None, "penalties": None}
 
 
-class AcceptSession(ImportSession):
+def skips():
+    """Historical skips from the last snapshot. They never ran under the observer."""
+    try:
+        return read("library")["skips"]
+    except (OSError, ValueError):
+        return []
+
+
+class ReviewSession(ImportSession):
     def __init__(self, lib, job):
         super().__init__(lib, None, [os.fsencode(job["source"])])
         self.job = job  # The observer reports to this attempt.
-        self.release = job["accepts"]["release"]
-        self.agreed = shown(reviewed(job, self.release))
+        self.release = job["request"]["release"]
+        self.agreed = self.release and shown(reviewed(job, self.release))
         self.reason = None
+        self.imported = None
 
     def choose_match(self, task):
         if os.fsdecode(task.paths[0]) != self.job["source"]:
             return Action.SKIP  # Another album in a subdirectory
+        if not self.release:
+            # Even a strong match waits for the user to accept it.
+            self.reason = "no_match"
+            if task.candidates:
+                strong = task.rec == Recommendation.strong
+                self.reason = "strong_match" if strong else "weak"
+            return Action.SKIP
         # Checked here because a lookup can take long enough for files to change.
         if content(Path(self.job["source"])) != self.job["content"]:
             self.reason = "source_changed"
@@ -87,9 +107,10 @@ class AcceptSession(ImportSession):
         self.reason = "release_missing"
         for match in task.candidates:
             if release_id(match.info) == self.release:
-                if shown(candidate(match)) == self.agreed:
+                if shown(candidate(match, Path(self.job["source"]))) == self.agreed:
                     # Stored with the album, in the transaction that adds it.
                     match.info[STAMP] = self.job["id"]
+                    self.imported = task.paths
                     return match
                 self.reason = "release_changed"
         return Action.SKIP
@@ -99,10 +120,21 @@ class AcceptSession(ImportSession):
 
 
 def run(lib, key):
-    """Import one queued attempt. Runs in its own process, holding the lock."""
+    """Import or match one queued attempt. Runs in its own process, holding the lock."""
     fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
     job = read(key)
     folder = Path(job["source"])
+    # An album from an earlier attempt may no longer look like this one.
+    for earlier in attempts():
+        if earlier["source"] == job["source"] and (
+            album := lib.albums(f"{STAMP}:{earlier['id']}").get()
+        ):
+            done = earlier["history"][-1]["status"] == "imported"
+            outcome = (
+                ("duplicate", "duplicate") if done else ("failed", "partial_import")
+            )
+            emit(job, *outcome, duplicates=[album.id])
+            return
     # Beets treats a source the library already names as a reimport and replaces
     # those rows. An interrupted import leaves such rows, stamped by us.
     rows = list(lib.items(PathQuery("path", os.fsencode(folder))))
@@ -115,9 +147,15 @@ def run(lib, key):
             duplicates=sorted({item.album_id for item in rows if item.album_id}),
         )
         return
+    if not folder.is_dir():
+        emit(job, "needs_review", "source_missing", content=None)
+        return
+    release = job["request"]["release"]
     incremental = config["import"]["incremental"].get(bool)
     config["threaded"] = False
-    config["raise_on_error"] = True  # Otherwise an outage looks like no release.
+    # Otherwise an outage looks like a missing release. When only matching, one
+    # failing provider must not hide what the others found.
+    config["raise_on_error"] = bool(release)
     config["import"].set_args(
         {
             "autotag": True,
@@ -133,14 +171,14 @@ def run(lib, key):
             "pretend": False,
             "quiet": True,
             "resume": False,
-            "search_ids": [job["accepts"]["release"]],
+            "search_ids": [release] if release else [],
             "singletons": False,
             "timid": False,
         }
     )
     # This plugin deletes the download itself, whatever the import settings say.
     config["convert"]["delete_originals"] = False
-    session = AcceptSession(lib, job)
+    session = ReviewSession(lib, job)
     try:
         session.run()
     except (RequestException, ConnectionError):
@@ -151,7 +189,7 @@ def run(lib, key):
     if not session.reason:
         emit(job, "needs_review", "no_task", content=None)
     if incremental and "receipt" in job:
-        ImportState().history_add(session.paths)
+        ImportState().history_add(session.imported)
     plugins.send("import", lib=lib, paths=session.paths)
 
 
@@ -178,7 +216,7 @@ def settle(lib, key):
         emit(job, "failed", "outcome_unknown" if started else "interrupted")
         return
     # Beets adds the album before it copies and tags the files.
-    release = job["accepts"]["release"]
+    release = job["request"]["release"]
     items = list(album.items())
     # Without a receipt, the tags show whether writing finished. With one it did,
     # and a plugin such as zero may have left the release out on purpose.
@@ -207,39 +245,43 @@ class Worker:
         self.interrupted = [
             job["id"]
             for job in attempts()
-            if "accepts" in job and job["history"][-1]["status"] not in SETTLED
+            if "request" in job and job["history"][-1]["status"] not in SETTLED
         ]
 
     def stop(self, *_):
         self.stopping = True
         self.queue.put(None)
 
-    def accept(self, key, release):
-        """Queue an attempt, once per reviewed job. The report is the record."""
+    def request(self, key, release=None):
+        """Queue an attempt, once per job. Without a release, only match again."""
         with self.deciding:
             jobs = attempts()
             for job in jobs:
-                if job.get("accepts", {}).get("job") == key:
-                    if job["accepts"]["release"] != release:
+                if job.get("request", {}).get("job") == key:
+                    if job["request"]["release"] != release:
                         raise Refused("already_decided")
                     return job["id"]
-            job = next((job for job in jobs if job["id"] == key), None)
+            job = next((job for job in [*jobs, *skips()] if job["id"] == key), None)
             if not job:
                 raise Refused("unknown_job")
-            if job != [j for j in jobs if j["source"] == job["source"]][-1]:
+            seen = [j for j in jobs if j["source"] == job["source"]]
+            if seen and job != seen[-1]:
                 raise Refused("superseded")
-            if job["history"][-1]["status"] not in (
-                "needs_review",
-                "failed",
-            ) or not job.get("content"):
-                raise Refused("not_reviewable")
-            if not reviewed(job, release):
-                raise Refused("unknown_release")
+            status = job["history"][-1]["status"]
+            if release:
+                if status not in ("needs_review", "failed") or not job.get("content"):
+                    raise Refused("not_reviewable")
+                if not reviewed(job, release):
+                    raise Refused("unknown_release")
+            elif status not in ("needs_review", "failed", "duplicate") or not job.get(
+                "whole", "fingerprint" not in job
+            ):
+                raise Refused("not_retryable")
             attempt = {
                 **job,
                 "id": uuid4().hex,
-                "accepts": {"job": key, "release": release},
-                "decision": "manual",
+                "request": {"job": key, "release": release},
+                "decision": "manual" if release else None,
                 "release_id": release,
                 "duplicates": [],
                 "history": [],
@@ -304,16 +346,19 @@ def handler(worker, token):
                 return self.reply(401, error="unauthorized")
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                if self.path != "/accept" or not 0 < size < 1024:
+                if self.path not in ("/accept", "/retry") or not 0 < size < 1024:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
-                key, release = body["job"], body["release"]
-                if not isinstance(key, str) or not isinstance(release, str):
+                accepting = self.path == "/accept"
+                key, release = body["job"], body["release"] if accepting else None
+                if not isinstance(key, str) or (
+                    accepting and not (isinstance(release, str) and release)
+                ):
                     raise TypeError
             except (ValueError, KeyError, TypeError):
                 return self.reply(400, error="invalid_request")
             try:
-                self.reply(202, attempt=worker.accept(key, release))
+                self.reply(202, attempt=worker.request(key, release))
             except Refused as error:
                 self.reply(409, error=str(error))
 

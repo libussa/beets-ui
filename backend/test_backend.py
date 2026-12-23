@@ -6,7 +6,7 @@ import pytest
 
 from .app import app
 from .proof_feed import convert
-from .state import Job, Store
+from .state import Job, Store, state
 
 
 def test_replay_and_restart(tmp_path):
@@ -190,9 +190,48 @@ async def test_accept_forwards_only_typed_same_site_requests(
         assert "authorization: bearer secret" in head
         assert await post({"release": release}) == (409, {"detail": "superseded"})
         assert await post({"release": release}) == (502, {"detail": "worker_error"})
+        retry = url.replace("accept", "retry")
+        assert (await client.post(retry)).status_code == 403
+        answers.append((202, {"attempt": "again"}))
+        response = await client.post(retry, headers=ours)
+        assert response.json() == {"attempt": "again"}
+        assert seen[-1][0].startswith("post /retry ") and seen[-1][1] == {"job": "abc"}
         server.close()
         await server.wait_closed()
         assert await post({"release": release}) == (
             503,
             {"detail": "worker_unavailable"},
         )
+
+
+def test_only_whole_current_sources_can_be_retried():
+    def job(key, status="needs_review", reason="weak", **extra):
+        return Job(
+            id=key, source=key, history=[{"status": status, "reason": reason}], **extra
+        )
+
+    cases = {
+        "whole": job("whole", fingerprint="f", whole=True),
+        "siblings": job("siblings", fingerprint="f", whole=False),
+        "before_this_field": job("before_this_field", fingerprint="f"),
+        "never_matched": job("never_matched", "failed", "command_failed"),
+        "gone": job("gone", reason="source_missing"),
+        "away": Job(
+            id="away",
+            source="away",
+            history=[
+                {
+                    "status": "needs_review",
+                    "reason": "source_missing",
+                    "at": "2026-01-02T00:00:00Z",
+                }
+            ],
+        ),
+        "done": job("done", "imported", None, whole=True, album_id=1),
+    }
+    rows = state(cases.values(), None)["jobs"]
+    assert {r["id"] for r in rows if r["retryable"]} == {
+        "whole",
+        "never_matched",
+        "away",
+    }
