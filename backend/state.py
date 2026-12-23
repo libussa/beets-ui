@@ -129,6 +129,9 @@ class Job(Metadata):
     release_id: str | None = None
     album_id: PositiveInt | None = None
     duplicates: list[int] = []
+    # Automatic lookups in a row so far, and when the worker plans another.
+    retries: int = 0
+    retry_at: AwareDatetime | None = None
     decision: str | None = None
     history: list[Step] = Field(min_length=1)
 

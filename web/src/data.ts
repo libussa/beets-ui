@@ -62,6 +62,8 @@ export type Job = Metadata &
     album_id: number | null
     duplicates: number[]
     decision: string | null
+    retries: number
+    retry_at: string | null
     history: Step[]
     current: boolean
     acceptable: boolean

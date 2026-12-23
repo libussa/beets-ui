@@ -240,12 +240,22 @@ def test_only_whole_current_sources_can_be_retried():
                 }
             ],
         ),
+        "scheduled": job(
+            "scheduled",
+            "failed",
+            "provider_failure",
+            fingerprint="f",
+            whole=True,
+            retries=1,
+            retry_at="2026-01-02T00:00:00Z",
+        ),
         "done": job("done", "imported", None, whole=True, album_id=1),
     }
     rows = state(cases.values(), None)["jobs"]
     assert {r["id"] for r in rows if r["retryable"]} == {
         "whole",
         "never_matched",
+        "scheduled",
         "away",
     }
 

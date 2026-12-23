@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
 
@@ -39,6 +40,7 @@ parts = {
         "Remixed",
         "Untitled",
     ],
+    "automatic": ["Back", "Dead", "Chosen"],
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings", "Linked"],
 }
 part = sys.argv[1]
@@ -203,6 +205,10 @@ if part == "retries":
     with (config / "config.yaml").open("a") as settings:
         settings.write("match: {ignored: missing_tracks}\n")
     releases[ids["Strong"]] = release("Strong")
+if part == "automatic":
+    catalog["search"] |= {"Back": "error", "Dead": "error"}
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("  retry_minutes: [0.05, 0.05, 0.05]\n")
 if part == "as_is":
     catalog["search"] |= {"Unknown": [], "Offline": "error", "Edited": "error"}
     settings = (config / "config.yaml").read_text()
@@ -498,6 +504,48 @@ def without_a_release():
     assert (status, reason) == ("imported", "recovered") and job["album_id"]
 
 
+def automatic():
+    global worker
+    catalog["search"]["Back"] = [ids["Back"], spare]
+    # An import the user confirmed keeps its review instead.
+    releases[ids["Chosen"]] = "error"
+    save()
+    assert accept("Chosen")[:2] == ("failed", "provider_failure")
+
+    deadline = time.monotonic() + 40
+    while len(jobs("Dead")) < 4 and time.monotonic() < deadline:
+        time.sleep(0.2)
+    outcome(jobs("Dead")[-1]["id"])
+    time.sleep(5)  # Longer than any delay, so nothing else is due.
+    dead = jobs("Dead")
+    assert [job.get("retries", 0) for job in dead] == [0, 1, 2, 3]
+    assert ["retry_at" in job for job in dead] == [True, True, True, False]
+    assert all(job["history"][-1]["reason"] == "provider_failure" for job in dead)
+    for before, after in pairwise(dead):
+        assert after["history"][0]["at"] >= before["retry_at"]
+    back = jobs("Back")[-1]
+    assert back["history"][-1]["status"] == "needs_review" and back["retries"]
+    assert len(back["candidates"]) == 2 and albums() == 0
+    assert len(jobs("Chosen")) == 2 and "retry_at" not in jobs("Chosen")[-1]
+    # A stale click gets the automatic attempt. A new request starts over.
+    assert post(dead[0]["id"], None) == (202, dead[1]["id"])
+    assert retry(dead[-1]["id"])[2]["retries"] == 0
+
+    # A restart while one waits for the watcher uses up that try, not the rest.
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        while jobs("Dead")[-1]["retries"] != 1:
+            time.sleep(0.2)
+        worker.kill()
+        worker.wait()
+    worker = start()
+    deadline = time.monotonic() + 20
+    while jobs("Dead")[-1]["retries"] != 2 and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert jobs("Dead")[-2]["history"][-1]["reason"] == "interrupted"
+    assert outcome(jobs("Dead")[-1]["id"])[1] == "provider_failure"
+
+
 def retries():
     down = jobs("Down")[-1]
     assert down["history"][-1]["reason"] == "provider_failure"
@@ -601,6 +649,7 @@ worker = start()
     "plugins": with_plugins,
     "retries": retries,
     "as_is": without_a_release,
+    "automatic": automatic,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

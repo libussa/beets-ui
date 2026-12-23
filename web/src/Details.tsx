@@ -187,6 +187,12 @@ export function JobDetails({
             original download.
           </p>
         )}
+        {job.current && job.retry_at && (
+          <p>The importer will try again after {timestamp(job.retry_at)}. This never imports.</p>
+        )}
+        {job.current && job.reason === 'provider_failure' && !job.retry_at && job.retries > 0 && (
+          <p>Automatic retries stopped after {job.retries}.</p>
+        )}
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
         {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}

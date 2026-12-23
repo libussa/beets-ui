@@ -137,7 +137,8 @@ Accepting a reviewed MusicBrainz release through a private HTTP worker,
 [verified](observer/worker_check.py) against repeats, changed sources,
 duplicates and imports killed at each stage. Matching a source again,
 including historical skips, for a fresh review that never imports by itself.
-Loading a release by link or ID when the search did not offer it.
+Loading a release by link or ID when the search did not offer it. Repeating
+failed lookups automatically, with growing delays and a limit.
 Importing an album as it is when no release fits, with the same checks.
 Ignoring a source until its files change, or deferring it for a week. The UI
 stores both, without the worker or any change in Beets.
@@ -146,8 +147,7 @@ stores both, without the worker or any change in Beets.
 command directory. A request made while Beets is down fails at once instead
 of running unexpectedly later. Outcomes return through the report feed.
 
-**Next** — Retry failed lookups automatically with bounded backoff. Support
-albums whose discs are in sibling folders.
+**Next** — Support albums whose discs are in sibling folders.
 
 - Compare source tags and origin metadata with ranked candidates. Highlight
   track mapping, durations, missing tracks, year, country, label, catalog

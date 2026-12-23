@@ -166,7 +166,17 @@ It then becomes a candidate to review and accept like any other. The
 this way or accepted, since they would hide it.
 
 Matching again skips every album, whatever the match, and leaves the library
-and Beets' import history alone. A failed lookup is not retried on its own.
+and Beets' import history alone.
+
+A failed lookup is repeated after 10 minutes, then 1, 6 and 24 hours, like
+matching again. It never imports, even on a strong match. Set
+`worker.retry_minutes` to other delays, or `[]` to turn this off. Requests
+from the UI go first and start the count again. One failed try holds back
+the others for the first delay, so an outage is not met by every album. The
+worker writes the next time to the report as `retry_at`. An import that
+failed is never repeated, to keep its review. The worker cannot see albums
+the UI ignores, so those are retried too and stay hidden.
+
 Discs inside one album folder are treated as one source. Discs in sibling
 folders are not, because the report names only the first. Import those with
 Beets directly.
@@ -177,7 +187,7 @@ when that album has every matched track, copied and readable. A stop signal
 lets the current import finish. After a crash, the next start also checks
 that the tags were written, and reports an unknown outcome when the evidence
 is gone. A request that had not started is marked interrupted and is not
-replayed.
+replayed, apart from the automatic lookups above.
 
 **A partial import needs manual cleanup.** Beets adds the album before it
 copies files, so its entries can still name the original download. Until it

@@ -101,6 +101,7 @@ test('review a release from a pasted link', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Tidal Memory/ }).click()
   const details = page.getByRole('complementary')
+  await expect(details).toContainText('The importer will try again after')
   await details.getByRole('button', { name: 'Use a release link' }).click()
   const id = '00000000-0000-0000-0000-00000000002a'
   const input = details.getByRole('textbox', { name: 'MusicBrainz release link' })
@@ -111,6 +112,7 @@ test('review a release from a pasted link', async ({ page }) => {
   await input.fill(`https://musicbrainz.org/release/${id}?tport=8000`)
   await input.press('Enter')
   await expect(page.getByRole('status')).toContainText('Release loaded, ready to review')
+  await expect(details).not.toContainText('try again after')
   await expect(details.getByRole('link', { name: 'MusicBrainz', exact: true })).toHaveAttribute(
     'href',
     'https://musicbrainz.org/release/' + id,

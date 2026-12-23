@@ -50,7 +50,8 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
 - **Match again** repeats the search for an album that needs attention, also
   with the worker. It refreshes the review and never imports, even when the
   new match is strong. Use it after a failed lookup, a changed source or an
-  old skip.
+  old skip. The worker also repeats a failed lookup by itself, up to four
+  times over about a day. The album shows when the next try is due.
 - **Use a release link** loads one MusicBrainz release that the search did not
   offer. Paste its link or ID, compare it with your files, then import it. It
   replaces the listed candidates until you match again.

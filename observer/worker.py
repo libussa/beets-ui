@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -28,7 +29,7 @@ from beets.dbcore.query import PathQuery
 from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
 from beets.library import Item, ReadError
-from beetsplug.inbox import FEED, as_is, candidate, content, emit, release_id
+from beetsplug.inbox import FEED, as_is, candidate, content, emit, publish, release_id
 from requests import RequestException
 
 log = logging.getLogger("beets")
@@ -265,10 +266,28 @@ class Refused(Exception):
     pass
 
 
+def retryable(job):
+    """Whether the source holds the whole album, or was never read."""
+    return job.get("whole", "fingerprint" not in job)
+
+
+def lookup_failed(job):
+    """A failed import the user confirmed does not count. It keeps its review."""
+    reason = job["history"][-1]["reason"]
+    return (
+        # A restart must not end the automatic retries early.
+        (reason == "provider_failure" or reason == "interrupted" and job.get("retries"))
+        and job.get("request", {}).get("operation", "retry") == "retry"
+        and retryable(job)
+    )
+
+
 class Worker:
-    def __init__(self, lib, lock):
+    def __init__(self, lib, lock, delays=()):
         self.lib = lib
         self.lock = lock
+        self.delays = [timedelta(minutes=minutes) for minutes in delays]
+        self.paused = 0  # No automatic retry before this time
         self.stopping = False
         self.queue = queue.Queue()
         self.deciding = threading.Lock()
@@ -282,7 +301,7 @@ class Worker:
         self.stopping = True
         self.queue.put(None)
 
-    def request(self, operation, key, release=None):
+    def request(self, operation, key, release=None, automatic=False):
         """Queue an attempt, once per job. A retry can load one named release."""
         request = {"job": key, "operation": operation, "release": release}
         with self.deciding:
@@ -307,9 +326,11 @@ class Worker:
                 # Every untitled album would look like a duplicate of the first.
                 if operation == "as-is" and not job["as_is"]["title"]:
                     raise Refused("untitled")
-            elif status not in ("needs_review", "failed", "duplicate") or not job.get(
-                "whole", "fingerprint" not in job
-            ):
+            elif status not in (
+                "needs_review",
+                "failed",
+                "duplicate",
+            ) or not retryable(job):
                 raise Refused("not_retryable")
             attempt = {
                 **job,
@@ -318,12 +339,57 @@ class Worker:
                 "decision": DECISIONS[operation],
                 "release_id": release if operation == "accept" else None,
                 "duplicates": [],
+                # Automatic ones in a row. A request from the user starts over.
+                "retries": job.get("retries", 0) + 1 if automatic else 0,
                 "history": [],
             }
             attempt.pop("receipt", None)
+            attempt.pop("retry_at", None)
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
+
+    def schedule(self):
+        """Queue a failed lookup that is due. Returns how long to wait for more."""
+        waiting = []
+        jobs = attempts()
+        followed = {job["request"]["job"] for job in jobs if "request" in job}
+        for job in {job["source"]: job for job in jobs}.values():
+            retries = job.get("retries", 0)
+            if (
+                lookup_failed(job)
+                and job["id"] not in followed
+                and retries < len(self.delays)
+            ):
+                if "retry_at" not in job:
+                    failed = datetime.fromisoformat(job["history"][-1]["at"])
+                    job["retry_at"] = (failed + self.delays[retries]).isoformat()
+                    publish(job["id"] + ".json", job)
+                due = datetime.fromisoformat(job["retry_at"]).timestamp()
+                waiting.append((due, job["id"], job))
+        if not waiting:
+            return 60
+        due, key, job = min(waiting)
+        wait = max(due, self.paused) - time.time()
+        if wait <= 0:
+            release = job.get("request", {}).get("release")
+            self.request("retry", key, release, automatic=True)
+        return min(max(wait, 1), 60)
+
+    def next(self):
+        """The next request, or an automatic retry when nothing else waits."""
+        while not self.stopping:
+            wait = 60
+            if self.queue.empty():
+                try:
+                    wait = self.schedule()
+                except (Refused, OSError) as error:
+                    log.warning(f"No automatic retry ({type(error).__name__})")
+            try:
+                return self.queue.get(timeout=wait)
+            except queue.Empty:
+                pass
+        return None
 
     @contextmanager
     def locked(self):
@@ -354,7 +420,7 @@ class Worker:
                     self.settle(key)
         # Repeat global options, so the import uses this library.
         command = [sys.executable, *sys.argv[: sys.argv.index("worker")], "worker"]
-        while (key := self.queue.get()) and not self.stopping:
+        while (key := self.next()) and not self.stopping:
             with self.locked() as fd:
                 if fd is None:
                     return
@@ -368,6 +434,10 @@ class Worker:
                     check=False,
                 )
                 self.settle(key)
+            job = read(key)
+            if job["retries"] and lookup_failed(job):
+                # The provider may be down for every album, so do not try them all.
+                self.paused = time.time() + self.delays[0].total_seconds()
 
 
 def handler(worker, token):
@@ -413,7 +483,15 @@ def handler(worker, token):
 class WorkerPlugin(plugins.BeetsPlugin):
     def __init__(self):
         super().__init__()
-        self.config.add({"host": "127.0.0.1", "port": 8338, "lock": None})
+        self.config.add(
+            {
+                "host": "127.0.0.1",
+                "port": 8338,
+                "lock": None,
+                # Waits before each automatic retry of a failed lookup
+                "retry_minutes": [10, 60, 360, 1440],
+            }
+        )
 
     def commands(self):
         cmd = ui.Subcommand("worker", help="Run imports requested in the UI")
@@ -431,7 +509,7 @@ class WorkerPlugin(plugins.BeetsPlugin):
         lock = self.config["lock"].get() and self.config["lock"].as_filename()
         if not lock or not os.path.isfile(lock):
             raise ui.UserError("Set worker.lock to the watcher's existing lock file")
-        worker = Worker(lib, lock)
+        worker = Worker(lib, lock, self.config["retry_minutes"].get(list))
         address = (self.config["host"].as_str(), self.config["port"].get(int))
         with ThreadingHTTPServer(address, handler(worker, token)) as server:
             signal.signal(signal.SIGTERM, worker.stop)

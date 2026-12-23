@@ -96,6 +96,8 @@ def request(jobs, operation, key, release):
             "id": f"requested-{len(jobs)}",
             "release_id": release,
             "decision": {"accept": "manual", "as-is": "as-is"}.get(operation),
+            "retries": 0,
+            "retry_at": None,
             "history": [Step(at=datetime.now(UTC), status="queued")],
         }
     )
@@ -257,7 +259,14 @@ def demo():
         candidates=[match(2, 0.032, ["tracks"])],
     )
     add(3, 29, "needs_review", "no_match", recommendation="none", content="demo")
-    add(4, 36, "failed", "provider_failure")
+    add(
+        4,
+        36,
+        "failed",
+        "provider_failure",
+        retries=1,
+        retry_at=now + timedelta(minutes=24),
+    )
     add(5, 54, "needs_review", "missing_origin")
     add(
         6,
