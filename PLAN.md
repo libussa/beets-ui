@@ -8,8 +8,8 @@ jobs.
 **Status** — Everything up to v0.5 and the four features of
 [v1.0](#v10--maintain-one-library) are built, tested on the local bench and
 installed on the live server since December 2026. What is left for v1.0 is
-listed there: use it on real albums, restore a backup once, and package the
-plugins. See the [run instructions](README.md), [observer and worker
+listed there: use it on real albums, restore a backup once, and
+[productionize](#productionize). See the [run instructions](README.md), [observer and worker
 notes](backend/README.md) and [proof results](proof/README.md).
 
 ## Milestone 1 — Prove the Beets integration
@@ -263,7 +263,23 @@ Before calling it v1.0, also:
 
 - Import, replace and delete a real album from the UI.
 - Restore an album and the UI database from the Borg backup once.
-- Package the plugins for pip, once the worker has run live for a while.
+- Finish the steps below.
+
+### Productionize
+
+Make the repository fit to publish, build and update without this bench.
+
+1. **Clean the repository** — Remove what only served the first proof, and
+   anything private. Keep what the checks still use.
+2. **Refactor** — Review the code for duplication and files that do too much.
+   Behaviour stays the same.
+3. **Build and dependencies** — Replace httpx with httpx2, move to Python
+   3.15, and leave no version that only a person would remember to update.
+4. **GitHub** — Run every check on each change, publish the UI image to
+   ghcr.io, and let Dependabot propose grouped updates.
+5. **PyPI** — Publish the Beets plugins as a package, so that `pip install`
+   replaces copying files. They rely on Beets internals, so the package
+   states the Beets version it was tested with.
 
 The listening backlog, keyboard review and notifications below are not part
 of v1.0. Moving watching into the worker stays postponed.
