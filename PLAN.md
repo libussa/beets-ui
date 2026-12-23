@@ -7,9 +7,10 @@ jobs.
 
 **Status** — Milestone 1 and read-only v0.1 passed on the local bench.
 See the [run instructions](README.md), [observer notes](backend/README.md)
-and [proof results](proof/README.md). [v0.2 — Resolve imports](#v02--resolve-imports)
-is in progress. Comparison and accepting a reviewed release work on the
-local bench. No live integration has been deployed.
+and [proof results](proof/README.md). v0.2 and
+[v0.2.1](#v021--integrate-and-validate) are complete there too.
+[v0.3](#v03--browse-and-delete-first-complete-release) is next. No live
+integration has been deployed.
 
 ## Milestone 1 — Prove the Beets integration
 
@@ -142,7 +143,7 @@ failed lookups automatically, with growing delays and a limit.
 Importing an album as it is when no release fits, with the same checks.
 Reviewing discs in sibling folders as one album.
 Ignoring a source until its files change, or deferring it for a week. The UI
-stores both, without the worker or any change in Beets.
+stores both and works without the worker.
 
 **Decision** — `beet worker` is a plugin command with a small HTTP API, not a
 command directory. A request made while Beets is down fails at once instead
@@ -159,6 +160,24 @@ of running unexpectedly later. Outcomes return through the report feed.
   duplicates to review before any replacement.
 - Verify one pending decision does not block later automatic imports and a
   repeated submission cannot apply the same choice twice.
+
+### v0.2.1 — Integrate and validate
+
+**Done on the bench** — Ignore and defer also hold back the worker's
+automatic lookups. v0.3 can set aside a deleted album's source the same way.
+
+The stock Beets container ran the worker as a service beside `web`, with the
+server's plugin list and import policy. The UI image reached it over an
+internal network. Reviewed and automatic imports worked under the shared
+lock, automatic ones also while the UI was down. Provider responses were
+offline. Discogs was loaded but unreachable, so its candidates have still
+only been exercised with demo data.
+
+- **Duplicates** — With `duplicate_action: remove`, a watcher import replaced
+  an album and the report said only that it was imported. Use `skip`, which
+  sends it to review. This changes the live server and needs approval.
+- **Known gap** — The observer does not notice when only Discogs fails. The
+  album is then reported as a weak or missing match and is not retried.
 
 ### v0.3 — Browse and delete (first complete release)
 
