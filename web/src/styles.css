@@ -342,7 +342,7 @@ dialog .sleeve { padding-right:39px }
   .finding { font-size:12px }
 }
 .more .refresh > p { display:block; padding:0; margin:0 0 10px; background:none; font-size:13px; line-height:1.5 }
-.more .refresh > .problem { margin-top:10px }
+.more .refresh > .problem, .more .refresh > .action + p { margin-top:10px }
 .refresh [role=status] { text-align:left; color:var(--muted) }
 .refresh thead td { width:118px }
 .refresh tbody :is(th,td) { white-space:normal; overflow-wrap:anywhere }

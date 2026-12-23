@@ -183,6 +183,22 @@ test('preview the changes to an album before they are written', async ({ page })
   await expect(album).toContainText('The library and the files are up to date')
 })
 
+test('switch an album from Discogs to MusicBrainz', async ({ page }) => {
+  await page.goto('/#library/691')
+  const album = page.getByRole('dialog')
+  const change = album.getByRole('button', { name: 'Switch to MusicBrainz' })
+  await album.getByText('Update metadata').click()
+  await expect(album.getByRole('button', { name: 'Look for changes' })).toBeVisible()
+  await expect(change).toHaveCount(0)
+  await page.goto('/#library/689')
+  await album.getByText('Update metadata').click()
+  await change.click()
+  await expect(album).toContainText('MusicBrainz says that it is the same release')
+  await expect(album.getByRole('row', { name: /Provider/ })).toContainText('DiscogsMusicBrainz')
+  await album.getByRole('button', { name: 'Write these changes' }).click()
+  await expect(album).toContainText('The library and the files are up to date')
+})
+
 test('covers start small, and the chosen size is remembered', async ({ page }) => {
   await page.goto('/#library')
   const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width

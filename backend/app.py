@@ -206,6 +206,10 @@ class Delete(BaseModel):
     revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
+class Compare(BaseModel):
+    switch: bool = False
+
+
 class Preview(BaseModel):
     preview: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
@@ -370,9 +374,10 @@ async def read_refresh(album: PositiveInt):
 @app.post(
     "/api/library/{album}/refresh", status_code=202, dependencies=[Depends(same_site)]
 )
-async def compare(album: PositiveInt):
-    """Look up the release of an album and compare. This changes nothing."""
-    return await ask("refresh", album=album)
+async def compare(album: PositiveInt, body: Compare | None = None):
+    """Look up the release of an album and compare. Or, for one from Discogs, the
+    same release on MusicBrainz. This changes nothing."""
+    return await ask("refresh", album=album, switch=body and body.switch)
 
 
 @app.post(

@@ -67,6 +67,10 @@ What each part of the UI does, and what it does to your files. See the
   where another program changed them. **Write these changes** then writes
   exactly that. Files and folders keep their names. There is no undo, so
   restore a backup to go back.
+- **Switch to MusicBrainz**, under **Update metadata** for an album from
+  Discogs, looks for the same release there and previews it in the same way.
+  It uses the link that MusicBrainz has to Discogs, or else searches. Check
+  the edition after a search.
 - **Where it came from**, in an album's details, shows the download folder,
   when its files were written, when and how it was imported, and its album
   tags before and after. An open import has the same under **Source

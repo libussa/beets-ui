@@ -217,8 +217,9 @@ class Worker:
             log.warning(f"Could not look for a download ({type(error).__name__})")
             tasks.tell(key, "failed")
 
-    def refresh(self, album):
-        """Look up the release of an album beside the imports, for a preview."""
+    def refresh(self, album, switch=False):
+        """Look up the release of an album beside the imports, for a preview. Or the
+        same one on MusicBrainz, to switch to."""
         with self.deciding:
             key = f"{tasks.REFRESH}{album}"
             if (last := tasks.told(key)) and last["status"] in refresh.BUSY:
@@ -226,12 +227,14 @@ class Worker:
             refresh.readied(self.lib, album)
             token = uuid4().hex
             tasks.tell(key, "looking", id=token)
-        threading.Thread(target=self.compare, args=(album, token), daemon=True).start()
+        threading.Thread(
+            target=self.compare, args=(album, token, switch), daemon=True
+        ).start()
 
-    def compare(self, album, token):
+    def compare(self, album, token, switch):
         key = f"{tasks.REFRESH}{album}"
         try:
-            refresh.preview(self.lib, album, token)
+            refresh.preview(self.lib, album, token, switch)
         except Refused as error:
             tasks.tell(key, "failed", id=token, reason=str(error))
         except Exception as error:  # noqa: BLE001 - never leave it looking

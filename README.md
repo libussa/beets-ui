@@ -218,6 +218,9 @@ download client. Its other settings are in the Beets configuration.
     data_source_mismatch_penalty: 0
   ```
 
+- While MusicBrainz is down, a good enough match of another source is still
+  imported. Its details say so, and you can switch the album to MusicBrainz
+  later.
 - While Discogs is down, an album that only it has looks like one without a
   match, and is not retried.
 - Deleting, replacing and rewriting tags have no undo. Keep a backup.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChevronRight, RefreshCw, Tags } from 'lucide-react'
+import { ArrowLeftRight, ChevronRight, RefreshCw, Tags } from 'lucide-react'
 import { type AlbumDetails, refusal, timestamp, usePoll } from './data'
+import { Release } from './Details'
 
 type Change = {
   field: string
@@ -19,6 +20,7 @@ type Told = {
   unmatched?: number[]
   changes?: Change[]
   left?: string[]
+  switch?: { release_id: string; distance: number; linked: boolean }
 } | null
 
 const refused: Record<string, string> = {
@@ -32,6 +34,9 @@ const refused: Record<string, string> = {
   no_provider: 'The provider of this release is not enabled in Beets.',
   provider_failure: 'The provider did not answer. Try again later.',
   release_missing: 'The provider did not return this release. It may have been removed.',
+  not_discogs: 'This album no longer has a release from Discogs.',
+  not_on_musicbrainz: 'No release on MusicBrainz matches this album well enough. It may not be there yet.',
+  tracks_differ: 'The release on MusicBrainz has other tracks than this album, so it is not the same one.',
   no_track_matches: 'No track of this album could be matched with the release.',
   album_changed: 'The album changed since this preview. Nothing was written. Look again.',
   preview_gone: 'This preview is no longer valid. Look again.',
@@ -142,6 +147,14 @@ function Preview({ told, apply }: { told: NonNullable<Told>; apply: () => void }
   const files = new Set(changes.filter((change) => change.written).flatMap((change) => change.tracks)).size
   return (
     <>
+      {told.switch && (
+        <p>
+          {told.switch.linked
+            ? 'MusicBrainz says that it is the same release as the one on Discogs. '
+            : `Found by a search, and ${(100 * (1 - told.switch.distance)).toFixed(1)}% alike. Check that it is the same edition. `}
+          <Release id={told.switch.release_id} />
+        </p>
+      )}
       {main.length > 0 ? <Changes told={told} changes={main} /> : <p>Only identifiers, sort names and the like change.</p>}
       {rest.length > 0 && (
         <details>
@@ -195,7 +208,7 @@ export function Refresh({ album, written }: { album: AlbumDetails; written: () =
     setError('')
     const problem = await refusal(url + path, refused, body)
     if (problem) return setError(problem)
-    setWrote(!!body)
+    setWrote(path === '/apply')
     setAsked(asked + 1)
   }
   if (told === undefined || !album.release_id) return null
@@ -229,8 +242,19 @@ export function Refresh({ album, written }: { album: AlbumDetails; written: () =
         {told?.status === 'ready' && <Preview told={told} apply={() => ask('/apply', { preview: told.id })} />}
         {!busy(told) && (
           <button className="action" onClick={() => ask('')}>
-            <RefreshCw size={14} /> {told?.status === 'ready' ? 'Look again' : 'Look for changes'}
+            <RefreshCw size={14} /> {told?.status === 'ready' && !told.switch ? 'Look again' : 'Look for changes'}
           </button>
+        )}
+        {!busy(told) && !told?.switch && album.provider === 'Discogs' && (
+          <>
+            <p>
+              This album has its metadata from Discogs. Beets can look for the same release on MusicBrainz, which often
+              has more. You see those changes first too.
+            </p>
+            <button className="action" onClick={() => ask('', { switch: true })}>
+              <ArrowLeftRight size={14} /> Switch to MusicBrainz
+            </button>
+          </>
         )}
         {error && <p className="problem">{error}</p>}
       </div>

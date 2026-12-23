@@ -46,8 +46,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `GET /api/library/{id}/repairs` returns the repairs asked for, and
   `POST /api/library/{id}/repairs/cover` or `/find` asks for one, with the
   same header.
-- `GET /api/library/{id}/refresh` returns the metadata preview, `POST` makes
-  one, and `POST /api/library/{id}/refresh/apply` takes its
+- `GET /api/library/{id}/refresh` returns the metadata preview, and `POST`
+  makes one. With `{"switch": true}` it is of the same release on
+  MusicBrainz. `POST /api/library/{id}/refresh/apply` takes its
   `{"preview": ID}`. Both need the same header.
 - `POST /api/library/{id}/delete` takes the `{"revision": HASH}` shown with
   the album and needs the same header as the import requests. The outcome

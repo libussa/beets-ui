@@ -480,8 +480,9 @@ def repaired(jobs, album, kind):
     return {"status": "done", "at": at, "attempt": fields["id"]}
 
 
-def refreshed(snapshot, key):
-    """A release whose provider corrected the year and two titles."""
+def refreshed(snapshot, key, switch):
+    """A release whose provider corrected the year and two titles. Or the one on
+    MusicBrainz to switch to."""
     album = next(a for a in snapshot.albums if a.id == key)
     every = list(range(album.tracks))
 
@@ -504,6 +505,15 @@ def refreshed(snapshot, key):
         change("comments", None, None, [2], "Ripped by hand"),
         change("mb_workid", None, f"{key:08x}-0000-4000-8000-000000000000", [0]),
     ]
+    more = {}
+    if switch:
+        release = str(UUID(int=key))
+        more["switch"] = {"release_id": release, "distance": 0.03, "linked": True}
+        changes[:1] = [
+            change("data_source", "Discogs", "MusicBrainz", every),
+            change("mb_albumid", "11000", release, every),
+            change("country", None, "FR", every),
+        ]
     return {
         "id": f"{key:032x}",
         "status": "ready",
@@ -514,6 +524,7 @@ def refreshed(snapshot, key):
         ],
         "unmatched": [],
         "changes": changes,
+        **more,
     }
 
 
@@ -523,18 +534,19 @@ def details(albums, key):
         return None
     items = audio(album, 912_000, 44_100, 16)
     first = key == albums[0].id
+    discogs = 11000 if key == DISCOGS else None  # As its import says
     if first:  # As the library check says
         items[3]["size"] = None
     return {
         **album.model_dump(),
-        "release_id": album.release_id or str(UUID(int=key)),
-        "provider": "MusicBrainz",
+        "release_id": album.release_id or str(discogs or UUID(int=key)),
+        "provider": "Discogs" if discogs else "MusicBrainz",
         "label": "Sample Editions",
         "catalog": f"SE-{key:03}",
         "country": "FR",
         "media": "CD",
         "edition": None,
-        "discogs_id": None,
+        "discogs_id": discogs,
         "folders": [f"/music/{album.artist}/{album.year} {album.title}"],
         "size": sum(item["size"] or 0 for item in items),
         "items": items,
@@ -667,7 +679,7 @@ class Demo:
                 told[operation] = {"status": "running", "at": now}
                 later(1, self.repair, album, operation)
             case "refresh":
-                found = refreshed(self.snapshot, body["album"])
+                found = refreshed(self.snapshot, body["album"], "switch" in body)
                 self.tell(body["album"], "looking", found)
             case "retag":
                 done = {"id": body["preview"], "status": "done", "at": now, "left": []}

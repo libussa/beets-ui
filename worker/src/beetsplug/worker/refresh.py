@@ -11,12 +11,17 @@ from collections import Counter
 from pathlib import Path
 
 from beets import config, plugins
+from beets.autotag import Recommendation
+from beets.autotag.match import _add_candidate, _recommendation, _sort_candidates
+from beets.autotag.source import Source
 from beets.library import FileOperationError, Item, ReadError
 from beets.metadata_plugins import get_metadata_source
+from beetsplug._utils.requests import HTTPNotFoundError
 from beetsplug.worker.jobs import Refused
 from beetsplug.worker.library import letters, located
 from beetsplug.worker.tasks import REFRESH, tell, told
 
+LINKS = 50  # Discogs releases to ask MusicBrainz about at once
 BUSY = ("looking", "queued", "running")
 # Beets measures the length itself, and a provider can change the address of a
 # cover at any time.
@@ -75,6 +80,65 @@ def lookup(album):
     return info
 
 
+def linked(releases):
+    """The MusicBrainz releases that link to each of these Discogs releases."""
+    api = get_metadata_source("MusicBrainz").mb_api
+    page = "https://www.discogs.com/release/"
+    found = {}
+    for start in range(0, len(releases), LINKS):
+        some = releases[start : start + LINKS]
+        try:
+            answer = api.get_json(
+                f"{api.api_root}/url",
+                params={"resource": [page + k for k in some], "inc": "release-rels"},
+            )
+        except HTTPNotFoundError:  # None of them
+            continue
+        # A single one comes without a list around it.
+        for url in answer.get("urls", [answer]):
+            relations = url.get("release_relations", [])
+            if ids := [relation["release"]["id"] for relation in relations]:
+                found[url["resource"].removeprefix(page)] = ids
+    return found
+
+
+def counterpart(album, items):
+    """The release on MusicBrainz for an album that has one of Discogs, as Beets
+    would match it, and whether MusicBrainz itself says they are the same."""
+    mb = get_metadata_source("MusicBrainz")
+    if not mb:
+        raise Refused("no_provider")
+    if provider(album) != "Discogs":
+        raise Refused("not_discogs")
+    # The IDs are of Discogs, and Beets would count each one as a difference.
+    own = {"mb_albumid": "", "mb_trackid": "", "mb_releasetrackid": ""}
+    items = [item.copy() for item in items]
+    for item in items:
+        item.update({**own, "data_source": "MusicBrainz"})
+    source, found = Source.from_items(items), {}
+    # Otherwise an outage looks like a missing release. No import runs in here.
+    config["raise_on_error"] = True
+    try:
+        ids = linked([album.mb_albumid]).get(album.mb_albumid, [])
+        if ids:
+            infos = [mb.album_for_id(key) for key in ids]
+        else:
+            infos = mb.candidates(items, source.artist, source.name, source.va_likely)
+        for info in filter(None, infos):
+            plugins.send("albuminfo_received", info=info)
+            _add_candidate(source, found, info)
+    except Exception as error:
+        raise Refused("provider_failure") from error
+    matches = _sort_candidates(found.values())
+    # Without that word it takes a match that Beets would import by itself.
+    sure = ids or _recommendation(matches) == Recommendation.strong
+    if not matches or not sure:
+        raise Refused("not_on_musicbrainz")
+    if matches[0].extra_items or not ids and matches[0].extra_tracks:
+        raise Refused("tracks_differ")
+    return matches[0], bool(ids)
+
+
 def pair(items, tracks):
     """Match tracks by what identifies them, from the surest to the weakest. Only
     a value that occurs once on each side counts."""
@@ -105,7 +169,7 @@ def pair(items, tracks):
     return pairs
 
 
-def values(items, info):
+def values(items, info, pairs=None):
     """The new fields of the album and of each track the release has. As with an
     import, a field that the provider leaves empty keeps its value."""
     left_out = set(LEFT_OUT)
@@ -117,7 +181,9 @@ def values(items, info):
     def kept(data):
         return {k: v for k, v in data.items() if k not in left_out}
 
-    pairs = pair(items, [track.merge_with_album(info) for track in info.tracks])
+    if pairs is None:
+        tracks = [track.merge_with_album(info) for track in info.tracks]
+        pairs = pair(items, tracks)
     if not pairs:
         raise Refused("no_track_matches")
     return {
@@ -191,10 +257,23 @@ def names(items):
     ]
 
 
-def preview(lib, key, token):
-    """Look up the release and compare. This changes nothing."""
+def preview(lib, key, token, switch=False):
+    """Look up the release, or the one to switch to, and compare. This changes
+    nothing."""
     album, items = readied(lib, key)
-    new = values(items, lookup(album))
+    more = {}
+    if switch:
+        match, sure = counterpart(album, items)
+        info = match.info
+        pairs = {i.id: t.merge_with_album(info) for i, t in match.mapping.items()}
+        new = values(items, info, pairs)
+        more["switch"] = {
+            "release_id": info.album_id,
+            "distance": float(match.distance),
+            "linked": sure,
+        }
+    else:
+        new = values(items, lookup(album))
     new = json.loads(json.dumps(new))  # As the write will read them
     listed = names(items)
     unmatched = [n for n, i in enumerate(items) if str(i.id) not in new["items"]]
@@ -207,6 +286,7 @@ def preview(lib, key, token):
         unmatched=unmatched,
         changes=changes,
         values=new,
+        **more,
     )
 
 

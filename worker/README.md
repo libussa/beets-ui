@@ -409,6 +409,11 @@ worker restarts.
 - **Written** — Only the values in the preview, without another lookup, and
   only to files whose tags change. If anything differs from the preview by
   then, nothing is written. With `import.write: no` only the library changes.
+- **Switched** — `{"album": ID, "switch": true}` compares an album from
+  Discogs with the same release on MusicBrainz. A release that MusicBrainz
+  links to the one on Discogs counts, and so does a search result that Beets
+  would import by itself. It must have every track of the album. Beets
+  matches the tracks. The preview says under `switch` which release it is.
 - **Refused** — When a file is gone, outside the music directory, read-only,
   or linked from elsewhere, as that would change the other copy.
 - **Interrupted** — Each file and its track are saved together. Look again to

@@ -67,8 +67,10 @@ def arguments(operation, body):
             return ()
         case "pause":
             return (exact(body["paused"], bool),)
-        case "cover" | "find" | "refresh":
+        case "cover" | "find":
             return (exact(body["album"], int),)
+        case "refresh":
+            return exact(body["album"], int), exact(body.get("switch", False), bool)
         case "retag":
             return exact(body["album"], int), exact(body["preview"], str)
         case "delete":

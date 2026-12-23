@@ -134,6 +134,7 @@ class RecordsPlugin(MetadataSourcePlugin):
             album_id=int(key),
             data_source="Discogs",
             data_url="https://www.discogs.com/release/" + key,
+            discogs_albumid=key,
             artist=data["artist"],
             album=data["album"],
             tracks=[TrackInfo(**track) for track in data["tracks"]],
@@ -607,6 +608,69 @@ def with_plugins():
     assert not Item.from_path(os.fsencode(first)).mb_albumid
 
 
+def switching(album, job):
+    """The album that Discogs numbers 1001 gets its release from MusicBrainz."""
+
+    def compare():
+        request = {"album": album, "switch": True}
+        assert post(None, None, operation="refresh", **request) == (202, None)
+        while get(f"refresh/{album}")[1]["refresh"]["status"] == "looking":
+            time.sleep(0.1)
+        return get(f"refresh/{album}")[1]["refresh"]
+
+    def refused():
+        found = compare()
+        assert found["status"] == "failed", found
+        return found["reason"]
+
+    key = ids["Record"]
+    before = snapshot(config / "test.db", Path("/music"))
+    assert refused() == "not_on_musicbrainz"
+    # A search takes what Beets would import by itself, and only a whole album.
+    catalog["search"]["None"] = [key]
+    releases[key] = release("Something else")
+    save()
+    assert refused() == "not_on_musicbrainz"
+    releases[key] = release("Unrelated A")
+    save()
+    found = compare()["switch"]
+    assert found == {"release_id": key, "distance": 0, "linked": False}
+    catalog["search"]["None"] = "error"
+    save()
+    assert refused() == "provider_failure"
+    # A link is enough, also when the names differ.
+    catalog["links"] = {"1001": key}
+    releases[key] = release("Unrelated, Again")
+    short = releases[key]["tracks"].pop()
+    save()
+    assert refused() == "tracks_differ"
+    releases[key]["tracks"].append(short)
+    save()
+    preview = compare()
+    assert preview["switch"]["linked"] and preview["unmatched"] == []
+    assert snapshot(config / "test.db", Path("/music")) == before
+    request = {"album": album, "preview": preview["id"]}
+    assert post(None, None, operation="retag", **request)[0] == 202
+    while (found := get(f"refresh/{album}")[1]["refresh"])["status"] != "done":
+        assert found["status"] in ("queued", "running"), found
+        time.sleep(0.1)
+    assert found["left"] == [], found
+    shown = get(f"albums/{album}")[1]
+    assert (shown["provider"], shown["release_id"]) == ("MusicBrainz", key)
+    assert shown["title"] == "Unrelated, Again"
+    for path in map(Path, shown["folders"]):
+        for file in path.glob("*.flac"):
+            assert Item.from_path(os.fsencode(file)).mb_albumid == key
+    assert refused() == "not_discogs"
+    # Its import is still known, also when Beets made it on its own.
+    lib = Library(str(config / "test.db"), "/music")
+    switched = lib.get_album(album)
+    for item in switched.items():
+        del item["beets_ui_attempt"]
+        item.store()
+    assert post(job, None) == (409, "not_retryable")
+
+
 def providers():
     def provider(job):
         return job["provider"], job["release_id"]
@@ -630,6 +694,7 @@ def providers():
     while get(f"refresh/{album['id']}")[1]["refresh"]["status"] == "looking":
         time.sleep(0.1)
     assert get(f"refresh/{album['id']}")[1]["refresh"]["status"] == "same"
+    switching(album["id"], attempt)
 
     # Beets reads the link. The start of this MusicBrainz ID is one of Discogs.
     linked = jobs("Linked")[-1]["id"]

@@ -58,11 +58,9 @@ def added(lib, job):
     album = job.get("album_id") and lib.get_album(job["album_id"])
     # The ID of a removed album can be used again, by one added later.
     ended = datetime.fromisoformat(job["history"][-1]["at"]).timestamp()
-    same = (
-        album
-        and (album.mb_albumid or None) == job["release_id"]
-        and album.added <= ended
-    )
+    # One that was switched to MusicBrainz still names its Discogs release.
+    ids = album and (album.mb_albumid or None, str(album.discogs_albumid))
+    same = album and job["release_id"] in ids and album.added <= ended
     return album if same else None
 
 

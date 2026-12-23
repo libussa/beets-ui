@@ -484,6 +484,22 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
         assert (await client.post("/api/scan")).status_code == 403
         assert await get("/1/repairs") == 200
         assert await get("/1/refresh") == 200
+        asked = []
+
+        async def call(_, operation, body):
+            asked.append((operation, body))
+
+        monkeypatch.setattr("backend.worker.Worker.call", call)
+        headers = {"X-Beets-UI": "1"}
+        for body in (None, {"switch": True}):
+            response = await client.post(
+                "/api/library/1/refresh", json=body, headers=headers
+            )
+            assert response.status_code == 202
+        assert asked == [
+            ("refresh", {"album": 1}),
+            ("refresh", {"album": 1, "switch": True}),
+        ]
         for path in ("repairs/cover", "refresh", "refresh/apply"):
             response = await client.post(f"/api/library/1/{path}", json={})
             assert response.status_code == 403
