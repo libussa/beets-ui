@@ -146,10 +146,13 @@ class ReviewSession(ImportSession):
             return Action.SKIP  # Another album in a subdirectory
         if self.operation == "retry":
             # Even a strong match waits for the user to accept it.
-            self.reason = "release_missing" if self.release else "no_match"
-            if self.release and task.candidates:
-                self.reason = "release_loaded"
-            elif task.candidates:
+            if self.release:
+                # Another provider can mistake the ID for one of its own.
+                loaded = any(release_id(match.info) for match in task.candidates)
+                self.reason = "release_loaded" if loaded else "release_missing"
+                return Action.SKIP
+            self.reason = "no_match"
+            if task.candidates:
                 strong = task.rec == Recommendation.strong
                 self.reason = "strong_match" if strong else "weak"
             return Action.SKIP
