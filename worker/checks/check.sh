@@ -1,36 +1,44 @@
 #!/usr/bin/env bash
-# Check the plugins offline in the Beets image they are made for. Each part gets
-# its own container and directories, so they run together. Name parts to run only
-# those. The synthetic feeds stay in .bench for inspection.
+# Build the package and check it offline in the Beets image it is made for. Each
+# part gets its own container and directories, so they run together. Name parts to
+# run only those. The synthetic feeds stay in .bench for inspection.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
+PARTS=(package inbox requests changes crashes restarts plugins retries as_is automatic
+    discs layouts library scan repair refresh delete replace missed pause)
+if (($#)); then PARTS=("$@"); fi
+IMAGE=$(sed -n 's/^FROM //p' worker/checks/Dockerfile)
 mkdir -p .bench
-IMAGE=lscr.io/linuxserver/beets@sha256:83cc57e302570cfb5d4ec88172e9b1d92f8b4972ef22ed2ef3b1ba540e710363
-PARTS=(inbox requests changes crashes restarts plugins retries as_is automatic discs layouts
-    library scan repair refresh delete replace missed pause)
+BUILD=$(mktemp -d "$PWD/.bench/package.XXXXXX")
+trap 'rm -r "$BUILD"' EXIT
+uv build -q --wheel --out-dir "$BUILD/dist" worker
+uv pip install -q --no-deps --python-version 3.12 --target "$BUILD/site" "$BUILD"/dist/*.whl
+docker pull -q "$IMAGE" >/dev/null
+export IMAGE BUILD
 
 check() {
-    local dest
+    local dest command
     dest=$(mktemp -d "$PWD/.bench/checks.XXXXXX")
     mkdir "$dest"/{config,music,downloads}
-    local command=(worker_check.py "$1")
-    if [[ $1 == inbox ]]; then command=(inbox_check.py); fi
+    case $1 in
+        # Without an index, this fails unless the image has all it depends on.
+        package) command=(--entrypoint /lsiopy/bin/pip "$IMAGE" install --no-index
+            --dry-run "/build/dist/$(basename "$BUILD"/dist/*.whl)") ;;
+        inbox) command=(--entrypoint /lsiopy/bin/python "$IMAGE" /checks/inbox_check.py) ;;
+        *) command=(--entrypoint /lsiopy/bin/python "$IMAGE" /checks/worker_check.py "$1") ;;
+    esac
     if docker run --rm --network none --user "$(id -u):$(id -g)" \
-        -e BEETSDIR=/config -e PYTHONPATH=/worker:/checks \
+        -e BEETSDIR=/config -e PYTHONPATH=/build/site:/checks -e PYTHONDONTWRITEBYTECODE=1 \
         -v "$dest/config:/config" -v "$dest/music:/music" -v "$dest/downloads:/downloads" \
-        -v "$PWD/worker:/worker:ro" -v "$PWD/worker/checks:/checks:ro" \
-        --entrypoint /lsiopy/bin/python "$IMAGE" "/checks/${command[0]}" "${command[@]:1}" >"$dest/check.log" 2>&1; then
-        echo "Passed: $1. Feed in $dest/config/inbox"
+        -v "$BUILD:/build:ro" -v "$PWD/worker/checks:/checks:ro" \
+        "${command[@]}" >"$dest/check.log" 2>&1; then
+        echo "Passed: $1. Files in $dest"
     else
-        echo "FAILED: $1. Log in $dest/check.log"
+        echo "FAILED: $1. Files in $dest"
+        tail -n 30 "$dest/check.log"
         return 1
     fi
 }
-
-if (($#)); then PARTS=("$@"); fi
-pids=()
-for part in "${PARTS[@]}"; do check "$part" & pids+=($!); done
-status=0
-for pid in "${pids[@]}"; do wait "$pid" || status=1; done
-exit $status
+export -f check
+printf '%s\n' "${PARTS[@]}" | xargs -P "${JOBS:-20}" -I{} bash -c 'check {}'

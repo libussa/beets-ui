@@ -1,0 +1,35 @@
+[project]
+name = "beets-ui-worker"
+version = "0.9.0"
+description = "Beets plugins that report imports to beets UI, and run the ones you review there"
+readme = "README.md"
+authors = [{ name = "libussa" }]
+requires-python = ">=3.12"
+keywords = ["beets", "music", "import"]
+classifiers = [
+    "Environment :: Plugins",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio",
+]
+dependencies = [
+    # The plugins use internals of Beets. Widen this once the checks pass with
+    # another version, which is the one in checks/Dockerfile.
+    "beets~=2.15.0",
+    "pyyaml",
+    "requests",
+    "unidecode",
+]
+
+[project.urls]
+Homepage = "https://github.com/libussa/beets-ui"
+Issues = "https://github.com/libussa/beets-ui/issues"
+Releases = "https://github.com/libussa/beets-ui/releases"
+
+[build-system]
+requires = ["uv_build>=0.11,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "beetsplug"
+namespace = true  # Beets and other plugins share it.
