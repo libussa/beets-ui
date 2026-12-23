@@ -79,8 +79,9 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   library through the worker. Without it, the page shows up to 24 albums
   from the latest snapshot.
 - **Library check**, the last button in the Library toolbar, scans for missing
-  files, incomplete albums, missing covers and files that the library does
-  not use. It changes nothing. The last result stays until you scan again,
+  files, incomplete albums, duplicate albums, missing covers and files that
+  the library does not use. Open a duplicate to compare both albums side by
+  side, then open the one to delete. A scan changes nothing. The last result stays until you scan again,
   so an album you have since fixed is still listed.
 - **Where it came from**, in an album's details, shows the download folder,
   when its files were written, when and how it was imported, and its album

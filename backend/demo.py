@@ -485,6 +485,13 @@ def scan(albums):
         "albums": len(albums),
         "tracks": sum(album.tracks for album in albums),
         "findings": findings,
+        "duplicates": [
+            {"reason": reason, "albums": [album.model_dump() | extra for album in pair]}
+            for reason, pair, extra in (
+                ("name", albums[2:4], {"edition": None}),
+                ("edition", albums[4:6], {"edition": "Deluxe Edition"}),
+            )
+        ],
         "loose": [],
         "unknown": 1,
         "folders": [

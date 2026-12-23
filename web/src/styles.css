@@ -212,6 +212,12 @@ a.tool { border:1px solid var(--edge); border-radius:8px; width:39px; height:39p
 .check .albums button { grid-template-columns:44px minmax(0,1fr) }
 .check .albums:empty { display:none }
 .identity .finding-note { color:var(--gold); white-space:normal }
+summary:has(> .cover) { display:grid; grid-template-columns:44px minmax(0,1fr) 16px; gap:16px; align-items:center; padding:12px var(--pad) }
+.same + .same { border-top:1px solid var(--line) }
+.same[open] > summary > svg:last-child { transform:rotate(90deg) }
+.same:not([open]) > summary > svg:last-child { transform:none }
+.same small { margin:0; text-align:left; white-space:normal }
+.same .duplicates { padding:0 var(--pad) 16px }
 .stray { display:flex; gap:12px; padding:12px var(--pad); font-size:13px; color:var(--muted); overflow-wrap:anywhere }
 .stray + .stray { border-top:1px solid var(--line) }
 .stray strong { display:block; font-weight:550; color:var(--ink) }

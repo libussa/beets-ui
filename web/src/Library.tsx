@@ -109,7 +109,7 @@ export function Library({ data, album, checking }: { data: State; album?: number
     return (
       <main className="wrap">
         {removal && <Removed removal={removal} dismiss={() => setDeleting(undefined)} />}
-        <Check />
+        <Check changed={event} />
         {opened}
       </main>
     )

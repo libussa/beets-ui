@@ -827,6 +827,18 @@ def scanning():
     bare = add("Bare", [(1, 1, 1)])
     bare.artpath = b"/music/Bare/other.png"
     bare.store()
+    # Other pressings and copies, and two albums that only share a name.
+    one = [(1, 1, 1)]
+    group, other, key = (str(UUID(int=n)) for n in (50, 51, 52))
+    add("Copy 1", one, mb_albumid=key, mb_releasegroupid=group)
+    add("Copy 2", one, mb_albumid=key, mb_releasegroupid=group)
+    add("Copy 3", one, mb_albumid=other, mb_releasegroupid=group)
+    add("Press 1", one, mb_albumid="101", mb_releasegroupid="0")
+    add("Press 2", one, mb_albumid="102", mb_releasegroupid="0")
+    add("Blue", one, album="Self", mb_releasegroupid=other)
+    add("Green", one, album="Self", mb_releasegroupid=key)
+    add("Name 1", one, album="L\u00e9 Nom!", mb_albumid="103", mb_releasegroupid="0")
+    add("Name 2", one, album="le nom", albumartist="a.")
     lib.add(Item(title="Single", path=b"/music/single.mp3"))
     # Beside an album, a log belongs there and a second copy does not.
     for name in ("Whole/rip.log", "Whole/Scans/back.jpg", "Whole/1-1 (1).mp3"):
@@ -862,7 +874,13 @@ def scanning():
         *("Gap", "Unnumbered", "Discs", "Lost", "Bare", "Linked", "dooG Unrelated")
     }
     assert result["loose"] == ["single.mp3"] and result["unknown"] == 2
-    assert result["beside"] == 3 and result["albums"] == 10
+    assert result["beside"] == 3 and result["albums"] == 19
+    assert [
+        (g["reason"], [a["title"] for a in g["albums"]]) for g in result["duplicates"]
+    ] == [
+        ("release", ["Copy 1", "Copy 2", "Copy 3"]),
+        ("name", ["L\u00e9 Nom!", "le nom"]),
+    ]
     assert [
         (f["folder"], f["audio"], f["files"], f["size"]) for f in result["folders"]
     ] == [

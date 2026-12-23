@@ -47,33 +47,41 @@ function quality({ items, size }: Omit<Download, 'unread'>) {
   }
 }
 
-function Facts({ job, download, album }: { job: Job; download: Download; album: AlbumDetails }) {
-  // What the download says about itself, before any release is chosen.
-  const told = (key: 'year' | 'country' | 'label' | 'catalog' | 'media' | 'edition') =>
-    job.origin_tags?.[key] || job.tags?.[key]
-  const [mine, theirs] = [quality(download), quality(album)]
+type Side = Partial<Record<'year' | 'country' | 'label' | 'catalog' | 'media' | 'edition', string | number | null>> & {
+  name: string
+  files: Omit<Download, 'unread'>
+  added: string
+}
+function side(album: AlbumDetails): Side {
+  return { ...album, name: 'Album #' + album.id, files: album, added: timestamp(album.added) }
+}
+
+function Facts({ left, right }: { left: Side; right: Side }) {
+  const [mine, theirs] = [quality(left.files), quality(right.files)]
   const rows: [string, unknown, unknown][] = [
     ...Object.keys(mine).map((name): [string, unknown, unknown] => [
       name,
       mine[name as keyof typeof mine],
       theirs[name as keyof typeof mine],
     ]),
-    ['Year', told('year'), album.year],
-    ['Media', told('media'), album.media],
-    ['Edition', told('edition'), album.edition],
-    ['Label', told('label'), album.label],
-    ['Catalog no.', told('catalog'), album.catalog],
-    ['Country', told('country'), album.country],
-    ['Added', 'New', timestamp(album.added)],
+    ['Year', left.year, right.year],
+    ['Media', left.media, right.media],
+    ['Edition', left.edition, right.edition],
+    ['Label', left.label, right.label],
+    ['Catalog no.', left.catalog, right.catalog],
+    ['Country', left.country, right.country],
+    ['Added', left.added, right.added],
   ]
   return (
     <table>
-      <caption>Download and album #{album.id}</caption>
+      <caption>
+        {left.name} and {right.name}
+      </caption>
       <thead>
         <tr>
           <td />
-          <th scope="col">Download</th>
-          <th scope="col">Album #{album.id}</th>
+          <th scope="col">{left.name}</th>
+          <th scope="col">{right.name}</th>
         </tr>
       </thead>
       <tbody>
@@ -107,16 +115,17 @@ function pair(download: Tracks, album: Tracks) {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
-function TrackLists({ download, album }: { download: Tracks; album: Tracks }) {
-  const rows = pair(download, album).map((row) => {
+/** The names complete “only in” and “in”. */
+function TrackLists({ left, right, names }: { left: Tracks; right: Tracks; names: [string, string] }) {
+  const rows = pair(left, right).map((row) => {
     const { mine, theirs } = row
     const notes = !mine
-      ? ['Only in the library']
+      ? ['Only in ' + names[1]]
       : !theirs
-        ? ['Only in the download']
+        ? ['Only in ' + names[0]]
         : [
             (mine.title || '').toLowerCase() !== (theirs.title || '').toLowerCase() &&
-              `“${theirs.title || theirs.file}” in the library`,
+              `“${theirs.title || theirs.file}” in ${names[1]}`,
             Math.abs((mine.length || 0) - (theirs.length || 0)) > 2 && 'Different duration',
           ].filter((note) => note !== false)
     return { ...row, notes }
@@ -167,6 +176,8 @@ function Against({
   const problem = [album, download].find((answer) => answer instanceof Error)
   if (album instanceof Error || download instanceof Error) return <p className="problem">{problem!.message}</p>
   if (!download?.items.length) return <p className="problem">The download has no audio files any more.</p>
+  // What the download says about itself, before any release is chosen.
+  const told = { ...job.tags, ...Object.fromEntries(Object.entries(job.origin_tags || {}).filter(([, value]) => value)) }
   const fewer = album.items.length - (match ? match.mapping.length : download.items.length)
   return (
     <>
@@ -176,8 +187,8 @@ function Against({
         </a>
         {album.release_id && album.release_id === match?.release_id && ' is the same MusicBrainz release.'}
       </p>
-      <Facts job={job} download={download} album={album} />
-      <TrackLists download={download.items} album={album.items} />
+      <Facts left={{ ...told, name: 'Download', files: download, added: 'New' }} right={side(album)} />
+      <TrackLists left={download.items} right={album.items} names={['the download', 'the library']} />
       {download.unread.length > 0 && (
         <p className="problem">Unreadable, so left out of an import: {download.unread.join(', ')}</p>
       )}
@@ -280,5 +291,29 @@ export function Duplicates({ job, accepted }: { job: Job; accepted: ((attempt: s
         <p className="note">Match again to choose what to do with this download.</p>
       )}
     </section>
+  )
+}
+
+/** Two albums that are both in the library. */
+export function Pair({ ids, changed }: { ids: [number, number]; changed: string }) {
+  const left = useRead<AlbumDetails>('/api/library/' + ids[0], changed)
+  const right = useRead<AlbumDetails>('/api/library/' + ids[1], changed)
+  if (left === undefined || right === undefined) return <p role="status">Reading both albums…</p>
+  if (left instanceof Error || right instanceof Error) return <p className="problem">These albums cannot be read right now.</p>
+  const lost = !left ? ids[0] : !right ? ids[1] : 0
+  if (!left || !right) return <p>Album #{lost} is no longer in the library.</p>
+  return (
+    <div className="duplicates match-data">
+      <Facts left={side(left)} right={side(right)} />
+      <TrackLists left={left.items} right={right.items} names={['#' + left.id, '#' + right.id]} />
+      {[left, right].map((album) => (
+        <p key={album.id}>
+          <a className="release" href={'#library/check/' + album.id}>
+            Open #{album.id}, {title(album)}
+          </a>{' '}
+          {album.folders.join(', ')}
+        </p>
+      ))}
+    </div>
   )
 }

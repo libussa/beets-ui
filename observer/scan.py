@@ -5,14 +5,16 @@ Only reads. The result is a finding to look at, and nothing here repairs it.
 
 import json
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from threading import Lock, Thread
+from uuid import UUID
 
 from beets import config, logging
 from beetsplug.inbox import AUDIO, FEED, now, publish
-from beetsplug.library import connect, located, shown, size, summary
+from beetsplug.library import connect, located, plain, shown, size, summary
 
 log = logging.getLogger("beets")
 RESULT = "scan"  # Without .json, as it is no import report
@@ -125,6 +127,56 @@ def lacking(items, per_disc):
     return {"count": count, "notes": notes} if notes else {}
 
 
+def edition_of(row):
+    """The MusicBrainz release group. Discogs leaves a zero there."""
+    try:
+        return str(UUID(row["mb_releasegroupid"] or ""))
+    except ValueError:
+        return None
+
+
+def named(row):
+    """Artist and title without case, accents, spaces and punctuation."""
+    artist, title = (
+        re.sub(r"[\W_]", "", plain(row[field]).lower())
+        for field in ("albumartist", "album")
+    )
+    return (artist, title) if artist and title else None
+
+
+def duplicates(albums):
+    """Albums that may be the same one, in groups, with the strongest reason."""
+    alike = defaultdict(list)
+    for row in albums:
+        if row["mb_albumid"]:
+            alike["release", row["mb_albumid"]].append(row)
+        if edition := edition_of(row):
+            alike["edition", edition].append(row)
+        if name := named(row):
+            alike["name", name].append(row)
+    groups = {row["id"]: {row["id"]} for row in albums}
+    reasons = defaultdict(set)
+    for (reason, _), found in alike.items():
+        # One name can be two albums, when MusicBrainz tells them apart.
+        if reason == "name" and all(map(edition_of, found)):
+            continue
+        if len(found) > 1:
+            joined = set().union(*(groups[row["id"]] for row in found))
+            for key in joined:
+                groups[key] = joined
+                reasons[key].add(reason)
+    rows = {row["id"]: row for row in albums}
+    order = ("release", "name", "edition")
+    result = []
+    for group in {min(group): group for group in groups.values()}.values():
+        if len(group) > 1:
+            reason = min(set().union(*(reasons[key] for key in group)), key=order.index)
+            found = sorted((rows[key] for key in group), key=lambda r: r["added"] or 0)
+            result.append((reason, found))
+    result.sort(key=lambda g: (order.index(g[0]), named(g[1][0]) or ("", "")))
+    return result
+
+
 def absent_files(lib, items, files):
     """Tracks whose file is gone, also by the time all others were checked."""
 
@@ -215,21 +267,24 @@ def scan(lib, age):
         lost[item["album_id"]].append(shown(located(lib, item["path"]).name))
     per_disc = config["per_disc_numbering"].get(bool)
     remaining = {row["id"] for row in covers}
+    albums = [row for row in albums if tracks[row["id"]] and row["id"] in remaining]
+
+    def describe(row):
+        own = tracks[row["id"]]
+        return summary(row, len(own), ",".join({item["format"] or "" for item in own}))
+
     found, unknown = [], 0
     for row in albums:
         own = tracks[row["id"]]
-        if not own or row["id"] not in remaining:
-            continue
         missing = lacking(own, per_disc)
         unknown += missing is None
         art = "none"
         if row["artpath"]:
             art = None if located(lib, row["artpath"]).is_file() else "gone"
         if missing or art or lost[row["id"]]:
-            formats = ",".join({item["format"] or "" for item in own})
             found.append(
                 {
-                    **summary(row, len(own), formats),
+                    **describe(row),
                     "missing": missing or None,
                     "gone": lost[row["id"]],
                     "art": art,
@@ -242,6 +297,16 @@ def scan(lib, age):
         "albums": len(remaining),
         "tracks": len(items),
         "findings": found,
+        "duplicates": [
+            {
+                "reason": reason,
+                "albums": [
+                    {**describe(row), "edition": row["albumdisambig"] or None}
+                    for row in group
+                ],
+            }
+            for reason, group in duplicates(albums)
+        ],
         "loose": lost[None],  # Missing files of tracks without an album
         "unknown": unknown,  # Albums without a track total
         "folders": folders[:LISTED],

@@ -320,6 +320,11 @@ still be working on them. The result is kept in the feed as `scan`.
   asks no provider, so it knows track numbers but no titles. An album
   without totals is only counted. With `per_disc_numbering` off, a disc that
   is absent as a whole shows as track numbers.
+- **Duplicates** — Groups albums with the same release, the same artist and
+  title, or the same MusicBrainz release group. The last are often editions
+  kept on purpose. A name shared by albums of different release groups does
+  not count. Discogs albums have no usable group, so only their release and
+  name are compared.
 - **Unused files** — Lists audio anywhere and all files in folders without an
   album. Other files beside an album are only counted. Hidden files and
   folders are skipped, and links to folders are not followed.

@@ -250,7 +250,7 @@ order:
 
 1. **Library check** — **Done on the bench.** One scan for incomplete releases, missing files,
    missing covers and files that the library does not use.
-2. **Duplicate groups** — Find albums that are in the library more than
+2. **Duplicate groups** — **Done on the bench.** Find albums that are in the library more than
    once. Reuse the comparison from v0.4.
 3. **Repairs** — Fetch a cover, or bring back missing tracks and files, for
    the albums the user chooses.

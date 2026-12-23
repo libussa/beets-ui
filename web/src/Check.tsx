@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleCheck, Folder, RefreshCw } from 'lucide-react'
 import { type Album, megabytes, relative, timestamp, title } from './data'
 import { Art } from './Details'
+import { Pair } from './Duplicate'
 
 const SHOWN = 100
 type Finding = Album & {
@@ -10,12 +11,14 @@ type Finding = Album & {
   art: 'none' | 'gone' | null
 }
 type Stray = { folder: string; audio: number; files: number; size: number; names: string[] }
+type Group = { reason: 'release' | 'name' | 'edition'; albums: (Album & { edition: string | null })[] }
 type Result = {
   at: string
   seconds: number
   albums: number
   tracks: number
   findings: Finding[]
+  duplicates?: Group[] // Absent from older results
   loose: string[]
   unknown: number
   folders: Stray[]
@@ -99,7 +102,39 @@ function stray({ folder, audio, files, size, names }: Stray) {
   )
 }
 
-function Findings({ result }: { result: Result }) {
+const reasons = {
+  release: 'The same release',
+  name: 'The same artist and title',
+  edition: 'Other editions of one album',
+}
+
+function Same({ group, changed }: { group: Group; changed: string }) {
+  const [open, setOpen] = useState(false)
+  const [first, ...others] = group.albums
+  return (
+    <details className="same" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <Art item={first} />
+        <span className="identity">
+          <strong>{title(first)}</strong>
+          <span>{first.artist || 'Unknown artist'}</span>
+          <span className="finding-note">{reasons[group.reason]}</span>
+          {group.albums.map((album) => (
+            <small key={album.id}>
+              {[`#${album.id}`, album !== first && title(album), album.year, album.format, count(album.tracks || 0, 'track'), album.edition]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          ))}
+        </span>
+        <ChevronRight size={16} />
+      </summary>
+      {open && others.map((album) => <Pair key={album.id} ids={[first.id, album.id]} changed={changed} />)}
+    </details>
+  )
+}
+
+function Findings({ result, changed }: { result: Result; changed: string }) {
   const having = (test: (album: Finding) => unknown) => result.findings.filter(test)
   const loose = result.loose.length
   return (
@@ -119,12 +154,20 @@ function Findings({ result }: { result: Result }) {
       <Section
         name="Incomplete albums"
         note={
-          'Albums with fewer tracks than their tags say. Some are kept that way on purpose.' +
+          'Albums with fewer tracks than their tags say. Some are kept that way on purpose, and an absent disc can be a DVD.' +
           (result.unknown ? ` ${count(result.unknown, 'album')} could not be checked, as the tags give no total.` : '')
         }
         found={having((a) => a.missing)}
         row={row((a) => 'Missing ' + a.missing!.notes.join('; '))}
       />
+      {result.duplicates && (
+        <Section
+          name="Duplicate albums"
+          note="Albums that are in the library more than once. Other editions are often kept on purpose. Open one to compare them. To delete an album, open it from the comparison."
+          found={result.duplicates}
+          row={(group) => <Same key={group.albums[0].id} group={group} changed={changed} />}
+        />
+      )}
       <Section
         name="Missing covers"
         note="Albums without a cover file in the library. Covers inside the audio files are not looked at."
@@ -146,7 +189,7 @@ function Findings({ result }: { result: Result }) {
 }
 
 /** What a scan of the library found. Scanning only reads. */
-export function Check() {
+export function Check({ changed }: { changed: string }) {
   const [answer, setAnswer] = useState<Answer>()
   const [problem, setProblem] = useState('')
   const [asked, setAsked] = useState(0)
@@ -205,14 +248,14 @@ export function Check() {
             {relative(result.at).toLowerCase()}: {count(result.albums, 'album')}, {count(result.tracks, 'track')}.
           </span>
         ) : (
-          answer && !running && 'Look for missing files, tracks and covers, and for files the library does not use. '
+          answer && !running && 'Look for missing files, tracks and covers, for duplicates, and for files the library does not use. '
         )}
         {answer && !running && ' A scan changes nothing.'}
       </p>
       {!!result?.unreadable && (
         <p role="alert">{count(result.unreadable, 'folder')} could not be read, so this may be incomplete.</p>
       )}
-      {result && <Findings key={result.at} result={result} />}
+      {result && <Findings key={result.at} result={result} changed={changed} />}
     </>
   )
 }
