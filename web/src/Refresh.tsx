@@ -178,7 +178,8 @@ export function Refresh({ album, written }: { album: AlbumDetails; written: () =
   usePoll(
     async (signal) => {
       const response = await fetch(url, { signal, cache: 'no-store' })
-      if (!response.ok) return // Such as from an older worker
+      if (response.status === 404) return // Such as from an older worker
+      if (!response.ok) throw Error()
       const { refresh } = await response.json()
       setTold(refresh)
       if (busy(refresh)) return 1000

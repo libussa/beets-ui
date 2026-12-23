@@ -59,7 +59,8 @@ export function Repair({ album, repaired }: { album: AlbumDetails; repaired: () 
     async (signal) => {
       if (!broken) return
       const response = await fetch(url, { signal, cache: 'no-store' })
-      if (!response.ok) return
+      if (response.status === 404) return
+      if (!response.ok) throw Error()
       const next: Answer = await response.json()
       setAnswer(next)
       if (running(next.cover) || running(next.find)) return 1000
