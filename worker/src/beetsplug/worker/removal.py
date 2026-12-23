@@ -13,7 +13,7 @@ from beets import config
 from beets.dbcore.query import PathQuery
 from beetsplug.inbox import FEED, emit
 from beetsplug.worker.jobs import Refused, read
-from beetsplug.worker.library import JUNK, details, located, others, shown
+from beetsplug.worker.library import JUNK, clutter, details, located, others, shown
 
 PREFIX = "delete-"
 SETTLED = ("deleted", "failed")
@@ -80,14 +80,22 @@ def objection(lib, album, sources):
     root = Path(os.fsdecode(lib.directory)).resolve()
     files, art = paths(lib, album)
     downloads = [Path(source).resolve() for source in sources]
+
+    def downloaded(path):
+        return any(path.is_relative_to(folder) for folder in downloads)
+
     for path in files + art:
         real = path.resolve()
         if real == root or not real.is_relative_to(root):
             return "outside_library"
-        if any(real.is_relative_to(folder) for folder in downloads):
+        if downloaded(real):
             return "source_in_library"
         if path.exists() and not os.access(path.parent, os.W_OK | os.X_OK):
             return "not_writable"
+    # These go with the folder. Of a link, only the link itself goes.
+    extra = clutter(lib, album.id, files, art)
+    if any(downloaded(path.parent.resolve() / path.name) for path in extra):
+        return "source_in_library"
     resolve = cache(os.path.realpath)
 
     def place(path):

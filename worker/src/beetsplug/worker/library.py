@@ -258,7 +258,8 @@ def clutter(lib, key, files, art):
 
 
 def revision(album, items, files, extra):
-    """Changes with the album, its tracks or their files, or if the ID is reused."""
+    """Changes with the album, its tracks, their files or the clutter beside them,
+    or if the ID is reused."""
     facts = [album["id"], album["added"], os.fsdecode(album["artpath"] or b"")]
     for item, file in zip(items, files, strict=True):
         try:
@@ -266,7 +267,12 @@ def revision(album, items, files, extra):
             facts += [item["id"], str(file), stat.st_size, stat.st_mtime_ns]
         except OSError:
             facts += [item["id"], str(file), None]
-    facts += map(str, extra)
+    for path in extra:
+        try:
+            stat = path.lstat()  # A link goes, not what it leads to.
+            facts += [str(path), stat.st_size, stat.st_mtime_ns]
+        except OSError:
+            facts += [str(path), None]
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 

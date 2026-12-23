@@ -1307,6 +1307,9 @@ def deletion():
     log.rename(log.with_suffix(".log"))
     assert clutter("Gone") == ["rip\ufffd.log", "scans/front.png"]
     assert delete(album["Gone"], old) == (409, "album_changed")
+    old = get(f"albums/{album['Gone']}")[1]["revision"]
+    log.with_suffix(".log").write_text("another log")
+    assert delete(album["Gone"], old) == (409, "album_changed")
     lib = Library(str(config / "test.db"), "/music")
     lib.add(Item(path=bytes(folder["Gone"]) + b"/scans/front.png"))  # Of another
     assert clutter("Gone") == []
@@ -1369,6 +1372,15 @@ def deletion():
     fake["folders"] = []
     (feed / f"{'f' * 32}.json").write_text(json.dumps(fake))
     assert deleted(delete(album["Kept"])[1])[:2] == ("failed", "source_in_library")
+    # The same for a download among the clutter.
+    scans = folder["Kept"] / "scans"
+    scans.mkdir()
+    (scans / "1.flac").write_text("download")
+    fake["source"] = str(scans)
+    (feed / f"{'f' * 32}.json").write_text(json.dumps(fake))
+    assert clutter("Kept") == ["scans/1.flac"]
+    assert deleted(delete(album["Kept"])[1])[:2] == ("failed", "source_in_library")
+    shutil.rmtree(scans)
     (feed / f"{'f' * 32}.json").unlink()
     folder["Kept"].chmod(0o500)
     assert deleted(delete(album["Kept"])[1])[:2] == ("failed", "not_writable")

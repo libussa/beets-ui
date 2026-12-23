@@ -161,7 +161,13 @@ separate view of recent additions.
 Deleting an album after confirmation, [verified](worker/checks/worker_check.py)
 against changed albums, shared and foreign files, failures and kills
 halfway. Beets' incremental history keeps the download dismissed. Extra
-files such as logs are reported, not deleted.
+files such as logs stay and are reported, unless Beets' `clutter` setting
+covers all that is left in the folder. Then they go with it. These files must:
+
+- be named in the confirmation;
+- stop the deletion when one appears, changes or is gone since then;
+- stop it when one is inside a known download;
+- all stay when one belongs to another album.
 
 - Add **Library** with artwork grid and compact list, artist/album/track
   search, filters and configurable last X albums sorted by `added-`, then
