@@ -8,8 +8,8 @@ jobs.
 **Status** — Milestone 1 and read-only v0.1 passed on the local bench.
 See the [run instructions](README.md), [observer notes](backend/README.md)
 and [proof results](proof/README.md). [v0.2 — Resolve imports](#v02--resolve-imports)
-is in progress. Its read-only comparison is done. The command path and all
-actions remain. No live integration has been deployed.
+is in progress. Comparison and accepting a reviewed release work on the
+local bench. No live integration has been deployed.
 
 ## Milestone 1 — Prove the Beets integration
 
@@ -133,8 +133,17 @@ duplicates before v0.2 enables actions.
 weighted penalties, track mapping, provider links and MusicBrainz searches.
 Discogs results have only been exercised with demo data.
 
-**Next** — Design the command path, then accept a reviewed release through
-it. Everything below that changes the library depends on that worker.
+Accepting a reviewed MusicBrainz release through a private HTTP worker,
+[verified](observer/worker_check.py) against repeats, changed sources,
+duplicates and imports killed at each stage.
+
+**Decision** — `beet worker` is a plugin command with a small HTTP API, not a
+command directory. A request made while Beets is down fails at once instead
+of running unexpectedly later. Outcomes return through the report feed.
+
+**Next** — Retry matching, then ignore, defer and import as-is. Accept a
+release that was not among the candidates. Support albums split over disc
+folders.
 
 - Compare source tags and origin metadata with ranked candidates. Highlight
   track mapping, durations, missing tracks, year, country, label, catalog

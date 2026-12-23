@@ -4,29 +4,36 @@ import re
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+import httpx
+from fastapi import FastAPI, Header, HTTPException
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from .state import Store
+from . import demo
+from .state import Store, state
 
 
 @asynccontextmanager
 async def lifespan(app):
     if os.getenv("BEETS_UI_DEMO") == "1":
-        from .demo import demo
-
-        app.state.data = demo()
+        app.state.demo = demo.demo()
+        app.state.data = state(*app.state.demo, demo=True)
         app.state.revision = 1
         app.state.art = None
+        app.state.worker = None
         yield
         return
 
     feed = Path(os.getenv("BEETS_UI_FEED", ".bench/feed"))
     store = Store(Path(os.getenv("BEETS_UI_DB", ".bench/ui.sqlite")), feed)
     app.state.art = feed / "art"
+    app.state.worker = os.getenv("BEETS_UI_WORKER")
 
     shutdown = asyncio.Event()
 
@@ -67,7 +74,64 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 
 @app.get("/api/state")
 async def read_state():
-    return app.state.data
+    data = app.state.data
+    return {**data, "actions": data["demo"] or bool(app.state.worker)}
+
+
+class Accept(BaseModel):
+    release: UUID
+
+
+@app.post("/api/jobs/{job}/accept", status_code=202)
+async def accept(
+    job: Annotated[str, PathParam(pattern=r"^[\w-]{1,64}$")],
+    body: Accept,
+    x_beets_ui: Annotated[str | None, Header()] = None,
+):
+    """Forward one typed request. The worker decides whether it is still valid."""
+    # Another site cannot set this header without a preflight, which fails here.
+    if not x_beets_ui:
+        raise HTTPException(403, "missing_header")
+    if app.state.data["demo"]:
+        return {"attempt": demo_accept(job, str(body.release))}
+    if not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    try:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            response = await client.post(
+                app.state.worker.rstrip("/") + "/accept",
+                json={"job": job, "release": str(body.release)},
+                headers={
+                    "Authorization": f"Bearer {os.getenv('BEETS_UI_WORKER_TOKEN', '')}"
+                },
+            )
+            answer = response.json()
+    except httpx.ConnectError as error:
+        raise HTTPException(503, "worker_unavailable") from error
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(504, "worker_unknown") from error
+    if response.status_code == 409:
+        raise HTTPException(409, answer["error"])
+    if response.status_code != 202:
+        raise HTTPException(502, "worker_error")
+    return {"attempt": answer["attempt"]}
+
+
+def demo_accept(job, release):
+    jobs, snapshot = app.state.demo
+
+    def refresh():
+        app.state.data = state(jobs, snapshot, demo=True)
+        app.state.revision += 1
+
+    def finish():
+        demo.finish(attempt)
+        refresh()
+
+    attempt = demo.accept(jobs, job, release)
+    refresh()
+    asyncio.get_running_loop().call_later(2, finish)
+    return attempt.id
 
 
 @app.get("/api/events", response_class=EventSourceResponse)

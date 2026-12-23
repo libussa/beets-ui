@@ -83,3 +83,28 @@ test('phone detail opens over the inbox and returns to the list', async ({ page 
   expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })
+
+test('confirm a release, follow its import and report a stopped worker', async ({ page }) => {
+  await page.goto('/')
+  const details = page.getByRole('complementary')
+  await details.getByText('79.8%').click()
+  await details.getByRole('button', { name: 'Import this release' }).click()
+  const confirm = details.getByRole('group', { name: 'Confirm import' })
+  await expect(confirm).toContainText('Import 10 files as Soft Geometry (Deluxe) by Mira Vale?')
+  await expect(confirm).toContainText('The release has 3 more')
+  await page.route('**/accept', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'worker_unavailable' } }),
+  )
+  await confirm.getByRole('button', { name: 'Import' }).click()
+  await expect(confirm).toContainText('Nothing was imported')
+  await page.unroute('**/accept')
+  await confirm.getByRole('button', { name: 'Try again' }).click()
+  const status = page.getByRole('status')
+  await expect(status).toContainText('Soft Geometry')
+  await expect(status).toContainText('Imported')
+  await expect(page.getByRole('button', { name: /Soft Geometry/ })).toHaveCount(0)
+  // Another provider's release has no accept action.
+  await page.getByRole('link', { name: 'Activity' }).click()
+  await page.getByRole('button', { name: /Soft Geometry.*Needs review/ }).click()
+  await expect(details.getByRole('button', { name: 'Import this release' })).toHaveCount(0)
+})

@@ -1,8 +1,10 @@
 # beets UI
 
-A read-only import inbox for one Beets library. Beets keeps running separately.
-The web service reads reports, stores history in SQLite and streams updates
-to the browser. It has no command access to Beets, Docker or your music.
+An import inbox for one Beets library. Beets keeps running separately. The
+web service reads reports, stores history in SQLite and streams updates to
+the browser. It has no access to Docker or your music. With the optional
+worker it can ask Beets to import a release you reviewed. Without it, the
+UI is read-only.
 
 ## Run locally
 
@@ -38,6 +40,10 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   rows are the fields Beets penalized. It scores the tags used for matching,
   which can include origin values and your configured preferences. Links open the release page or a
   prefilled MusicBrainz search.
+- **Import this release** appears on MusicBrainz candidates when the worker
+  is configured and the reviewed files can be verified. Confirm it, then
+  follow the outcome at the top of the page. A changed source or release
+  returns to review, and an album already in the library is never replaced.
 - **Activity** retains earlier attempts and successful imports. Filter by
   status or press `/` to search. Open the header indicator for feed errors
   and the last observed import and snapshot times. A connected browser
@@ -49,8 +55,9 @@ The [Beets observer guide](backend/README.md) covers the report directory,
 snapshot command, optional watcher events and tests. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
-an existing Beets installation. Review actions and deletion are future work
-in [PLAN.md](PLAN.md).
+an existing Beets installation. The [worker guide](backend/README.md#accept-a-reviewed-release)
+covers the lock, network and token it needs. Other review actions and
+deletion are future work in [PLAN.md](PLAN.md).
 
 ## Develop and test
 
@@ -82,7 +89,8 @@ Run the backend tests with disposable SQLite databases.
 mkdir -p .bench/pytest && TMPDIR="$PWD/.bench/pytest" uv run --locked python -m pytest -q
 ```
 
-Run the offline observer integration against Beets 2.15.0.
+Run the offline observer and worker checks against Beets 2.15.0. They
+include changed sources and imports killed at each stage.
 
 ```bash
 observer/check.sh

@@ -139,6 +139,17 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .tracks li strong { display:block; font-size:12px }
 .tracks li small { display:block }
 .searches { display:flex; flex-wrap:wrap; gap:2px 9px }
+.action { display:inline-flex; align-items:center; gap:7px; margin:10px 8px 0 0; padding:7px 13px; border:1px solid var(--edge); border-radius:8px; font-size:13px; font-weight:540; color:var(--ink) }
+.release + .action { display:flex }
+.action:hover { background:var(--raised) }
+.action.primary { color:var(--accent); border-color:currentColor }
+.action:disabled { opacity:.6; cursor:default }
+.confirm { margin-top:12px; padding:12px; border:1px solid var(--edge); border-radius:9px; line-height:1.5 }
+.confirm strong { font-size:inherit }
+.problem { color:var(--bad); margin-top:6px }
+.note { font-size:12px; color:var(--muted); padding:8px 0 12px }
+.requested[role=status] { display:flex; align-items:center; gap:12px; margin-bottom:16px; padding:10px 10px 10px 16px; text-align:left; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:12px; font-size:13px }
+.requested .icon { margin-left:auto }
 .more > summary { padding:17px var(--pad); gap:11px; font-size:14px; font-weight:520; color:var(--ink) }
 .more summary svg { color:var(--muted) }
 .more summary svg:last-child { margin-left:auto }

@@ -5,6 +5,8 @@ services:
       - "127.0.0.1:${BEETS_UI_PORT:-8000}:8000"
     environment:
       BEETS_UI_DEMO: "${BEETS_UI_DEMO:-0}"
+      BEETS_UI_WORKER: "${BEETS_UI_WORKER:-}"
+      BEETS_UI_WORKER_TOKEN: "${BEETS_UI_WORKER_TOKEN:-}"
     volumes:
       - "${BEETS_UI_FEED:-./.bench/feed}:/feed:ro"
       - state:/data

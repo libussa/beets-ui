@@ -148,6 +148,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
   const [status, setStatus] = useState('')
   const [selected, setSelected] = useState<string>()
   const [modal, setModal] = useState<string | number>()
+  const [attempt, setAttempt] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
   const inbox = page === 'inbox'
   const recent = page === 'recent'
@@ -168,6 +169,13 @@ function Browser({ data, page }: { data: State; page: Page }) {
   const active = visible.find((j) => j.id === selected) || visible[0]
   const opened = recent ? albums.find((a) => a.id === modal) : visible.find((j) => j.id === modal)
   const close = () => setModal(undefined)
+  const requested = attempt && data.jobs.find((j) => j.id === attempt)
+  const accepted = data.actions
+    ? (id: string) => {
+        setAttempt(id)
+        close()
+      }
+    : null
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (e.key === '/' && !modal && e.target !== search.current) {
@@ -220,6 +228,18 @@ function Browser({ data, page }: { data: State; page: Page }) {
           </div>
         </details>
       </div>
+      {requested && (
+        <div className="requested" role="status">
+          <Badge job={requested} />
+          <span>
+            <strong>{title(requested)}</strong>
+            {description(requested) !== labels[requested.status] && ' · ' + description(requested)}
+          </span>
+          <button className="icon" aria-label="Dismiss" onClick={() => setAttempt(undefined)}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {recent ? (
         albums.length ? (
           <div className="grid">
@@ -299,7 +319,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
           </section>
           {active ? (
             <aside className="detail panel" aria-label="Selected import" key={active.id}>
-              <JobDetails job={active} close={close} />
+              <JobDetails job={active} close={close} accepted={accepted} />
             </aside>
           ) : (
             <aside className="panel blank">
@@ -312,7 +332,7 @@ function Browser({ data, page }: { data: State; page: Page }) {
       {opened && (
         <Dialog close={close}>
           {'history' in opened ? (
-            <JobDetails job={opened} close={close} />
+            <JobDetails job={opened} close={close} accepted={accepted} />
           ) : (
             <>
               <button className="close icon" aria-label="Close details" onClick={close}>

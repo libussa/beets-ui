@@ -17,6 +17,7 @@ import {
   SkipForward,
   X,
 } from 'lucide-react'
+import { Accept } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
 import { type Album, type Candidate, type Job, labels, summary, timestamp, title } from './data'
 
@@ -48,6 +49,12 @@ const reasons: Record<string, string> = {
   empty_results: 'No results · provider status unknown',
   ignored: 'Ignored',
   skipped: 'Skipped by Beets',
+  release_changed: 'Release changed since the review',
+  interrupted: 'Interrupted before anything was imported',
+  partial_import: 'Partly imported, needs cleanup in Beets',
+  recovered: 'Confirmed after an interruption',
+  source_in_library: 'The library already uses these files',
+  outcome_unknown: 'Outcome unknown, check the library',
 }
 export function description(job: Job) {
   return (job.reason && (reasons[job.reason] || job.reason.replaceAll('_', ' '))) || labels[job.status]
@@ -104,7 +111,9 @@ export function Release({ id }: { id: string | null }) {
     )
   )
 }
-function Match({ job, match }: { job: Job; match: Candidate }) {
+type Accepting = ((attempt: string) => void) | null
+
+function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted: Accepting }) {
   const similarity = Math.max(0, 100 * (1 - match.distance))
   const fields = [
     match.year,
@@ -136,12 +145,23 @@ function Match({ job, match }: { job: Job; match: Candidate }) {
         ) : (
           <Release id={match.release_id} />
         )}
+        {accepted && job.acceptable && match.release_id && match.missing && match.extra && (
+          <Accept job={job} match={match} accepted={accepted} />
+        )}
       </div>
     </details>
   )
 }
 
-export function JobDetails({ job, close }: { job: Job; close: () => void }) {
+export function JobDetails({
+  job,
+  close,
+  accepted,
+}: {
+  job: Job
+  close: () => void
+  accepted: Accepting
+}) {
   return (
     <>
       <button className="close icon" aria-label="Close details" onClick={close}>
@@ -152,6 +172,12 @@ export function JobDetails({ job, close }: { job: Job; close: () => void }) {
         <Badge job={job} />
         {description(job) !== labels[job.status] && <span>{description(job)}</span>}
         {job.duplicates.length > 0 && <p>Library IDs {job.duplicates.join(', ')}</p>}
+        {job.reason === 'partial_import' && (
+          <p>
+            Remove this album from Beets without deleting files, then try again. It can still point at the
+            original download.
+          </p>
+        )}
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
         {job.status === 'needs_review' && <SearchLinks job={job} />}
@@ -162,8 +188,11 @@ export function JobDetails({ job, close }: { job: Job; close: () => void }) {
             Candidates <span className="total">{job.candidates.length}</span>
           </h3>
           {job.candidates.map((match, index) => (
-            <Match job={job} match={match} key={index} />
+            <Match job={job} match={match} accepted={accepted} key={index} />
           ))}
+          {accepted && job.current && job.status === 'needs_review' && !job.acceptable && (
+            <p className="note">Run this import again in Beets before choosing a release here.</p>
+          )}
         </section>
       )}
       <details className="more" open={!job.candidates.length}>

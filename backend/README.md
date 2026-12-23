@@ -1,14 +1,15 @@
-# Read-only album reports
+# Album reports and the import worker
 
-One feed and one UI database per library. The API has no Beets dependency or
-command endpoint. Keep reports private. They contain paths, tags and artwork.
+One feed and one UI database per library. The API has no Beets dependency.
+Its one command goes to the optional worker below. Keep reports private. They contain paths, tags and artwork.
 Mount only the feed read-only into the UI, never the Beets configuration,
 library database or download tree. There is no built-in authentication.
 
 ## Exercise the integration locally
 
 Run from the repository root. Start a fresh, offline Beets 2.15.0 container
-with the pinned proof image and synthetic files. The check asserts a weak
+with the pinned proof image and synthetic files. Worker checks run beside it
+in their own containers. The observer check asserts a weak
 skip, a provider outage, an empty result, a successful import and a duplicate skip, then checks
 the album snapshot and historical skips. All output stays in the ignored
 bench. No live watcher, plugin or service is changed.
@@ -17,7 +18,7 @@ bench. No live watcher, plugin or service is changed.
 observer/check.sh
 ```
 
-Substitute the printed directory below. Use a fresh DB when changing feeds.
+Substitute the directory printed for `check.py` below. Use a fresh DB when changing feeds.
 With a built frontend the same process serves the UI at the root.
 
 ```bash
@@ -109,6 +110,65 @@ or exact album artist and title match yields a possible match only. The
 snapshot never imports or retries anything. It copies recognizable JPEG
 and PNG covers up to 8 MiB. Embedded art is not extracted.
 
+## Accept a reviewed release
+
+[worker.py](../observer/worker.py) is a second plugin in the observer
+directory. `beet worker` serves one private HTTP operation, accepting a
+listed MusicBrainz release for a reported attempt. It needs the `inbox`
+plugin, and this configuration.
+
+```yaml
+plugins: inbox worker
+worker:
+  host: 127.0.0.1
+  port: 8338
+  lock: /config/import.lock
+```
+
+- **Lock** — Name the file the watcher already locks with `flock`, reached
+  through the same mount. The worker refuses to start if it is missing. A
+  different file would let both import at once. A manual `beet import`
+  takes no lock.
+- **Token** — Set the same `BEETS_UI_WORKER_TOKEN` for the worker and the UI.
+- **Network** — Set `BEETS_UI_WORKER` on the UI to the worker's address. For
+  containers, set `host` to `0.0.0.0` and share an internal network that
+  holds only these two. Never publish the port.
+
+The attempt report is the only record. A repeated request returns the same
+attempt. Each import runs in its own Beets process under the lock, because
+some plugins finish their work on exit. Once the release is fetched, the
+worker hashes every file in the source and compares the album fields and
+track mapping with the review. Any difference returns to review. A change
+between that hash and the copy is not detected.
+
+The import always copies, or reflinks if configured. It ignores `move`,
+`delete`, `link`, `hardlink` and the convert plugin's `delete_originals`, so
+downloads stay as they are. Duplicates
+are always skipped, whatever `duplicate_action` says. A source that library
+entries already name is refused, because Beets would replace them.
+
+The observer records that hash when a task stays for review, which reads the
+whole source once. Reports without it cannot be accepted. This covers
+historical skips, sources with links, and albums spread over several disc
+folders. Run the import again in Beets to get a fresh review.
+
+Imported albums and tracks carry the attempt in a `beets_ui_attempt` library
+attribute, never in the files. An import is reported as successful only
+when that album has every matched track, copied and readable. A stop signal
+lets the current import finish. After a crash, the next start also checks
+that the tags were written, and reports an unknown outcome when the evidence
+is gone. A request that had not started is marked interrupted and is not
+replayed.
+
+**A partial import needs manual cleanup.** Beets adds the album before it
+copies files, so its entries can still name the original download. Remove
+the album without `-d`, which would delete those files. Copies already made
+stay in the music directory.
+
+```bash
+beet remove -a id:ALBUM_ID
+```
+
 ## API and limits
 
 The UI process defaults to `.bench/feed`, `.bench/ui.sqlite` and `web/dist`
@@ -120,6 +180,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
   in Activity. An undated historical skip never supersedes an observed task.
 - `GET /api/events` sends a revision on connection and on change. Fetch
   state again on each message. The server polls the feed every two seconds.
+- `POST /api/jobs/{id}/accept` takes `{"release": UUID}` and requires an
+  `X-Beets-UI` header, which other sites cannot send. It returns the new
+  attempt, or 404 when no worker is configured.
 - `GET /api/art/{name}` serves hash-named covers from the feed only.
 
 Health reports observation times and feed/database errors. It cannot prove

@@ -1,8 +1,9 @@
 """Invented records. Never reads or populates the user's database or feed."""
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
-from .state import Album, Candidate, Job, Snapshot, Step, Tags, Track, state
+from .state import Album, Candidate, Job, Snapshot, Step, Tags, Track
 
 RECORDS = [
     ("Mira Vale", "Soft Geometry"),
@@ -88,6 +89,25 @@ def metadata(i):
     }
 
 
+def accept(jobs, key, release):
+    job = next(job for job in jobs if job.id == key)
+    attempt = job.model_copy(
+        update={
+            "id": f"accepted-{len(jobs)}",
+            "release_id": release,
+            "decision": "manual",
+            "history": [Step(at=datetime.now(UTC), status="queued")],
+        }
+    )
+    jobs.append(attempt)
+    return attempt
+
+
+def finish(attempt):
+    attempt.history.append(Step(at=datetime.now(UTC), status="imported"))
+    attempt.album_id = 700
+
+
 def demo():
     now = datetime.now(UTC).replace(microsecond=0)
     albums = [
@@ -132,6 +152,7 @@ def demo():
         "needs_review",
         "weak",
         recommendation="medium",
+        content="demo",
         tags=Tags(artist="Mira Vale", title="Soft Geometry", year=2024, country="US"),
         origin_tags=Tags(
             artist="Mira Vale",
@@ -152,6 +173,7 @@ def demo():
                 catalog="SF-024",
                 media="CD",
                 provider="MusicBrainz",
+                release_id=str(UUID(int=1)),
                 **tracks(10, 10, changed=[4]),
             ),
             match(
@@ -165,6 +187,7 @@ def demo():
                 media="CD",
                 edition="deluxe edition",
                 provider="MusicBrainz",
+                release_id=str(UUID(int=2)),
                 **tracks(10, 13, disc=10),
             ),
             match(
@@ -205,6 +228,7 @@ def demo():
         "needs_review",
         "weak",
         recommendation="low",
+        content="demo",
         tags=Tags(artist="Glass Meridian", title="Night Transit", year=2025),
         candidates=[
             match(
@@ -213,6 +237,7 @@ def demo():
                 {"unmatched_tracks": 0.21, "album": 0.17},
                 title="Night Transit EP",
                 provider="MusicBrainz",
+                release_id=str(UUID(int=3)),
                 **tracks(10, 5),
             )
         ],
@@ -263,4 +288,4 @@ def demo():
                 ],
             )
         )
-    return state(jobs, Snapshot(at=now, albums=albums), demo=True)
+    return jobs, Snapshot(at=now, albums=albums)

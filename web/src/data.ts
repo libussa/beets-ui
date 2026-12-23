@@ -64,9 +64,11 @@ export type Job = Metadata &
     decision: string | null
     history: Step[]
     current: boolean
+    acceptable: boolean
   }
 export type State = {
   demo: boolean
+  actions: boolean
   jobs: Job[]
   albums: Album[]
   health: { last_event: string | null; last_snapshot: string | null; errors: number }

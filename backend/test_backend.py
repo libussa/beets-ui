@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -146,3 +147,52 @@ def test_comparison_evidence_and_older_reports():
     assert after.missing[0].target_length == 61.5
     with pytest.raises(ValueError):
         Job.model_validate({**job, "candidates": [{**new, "url": "javascript:x"}]})
+
+
+@pytest.mark.anyio
+async def test_accept_forwards_only_typed_same_site_requests(
+    monkeypatch, tmp_path, client
+):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    monkeypatch.setenv("BEETS_UI_WORKER_TOKEN", "secret")
+    seen = []
+    answers = [(202, {"attempt": "new"}), (409, {"error": "superseded"}), (401, {})]
+
+    async def worker(reader, writer):
+        head = (await reader.readuntil(b"\r\n\r\n")).decode().lower()
+        size = int(head.split("content-length: ")[1].split("\r\n")[0])
+        seen.append((head, json.loads(await reader.readexactly(size))))
+        status, body = answers.pop(0)
+        body = json.dumps(body).encode()
+        writer.write(f"HTTP/1.0 {status} X\r\n\r\n".encode() + body)
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(worker, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setenv("BEETS_UI_WORKER", f"http://127.0.0.1:{port}")
+    url, release = "/api/jobs/abc/accept", "00000000-0000-0000-0000-000000000001"
+    ours = {"X-Beets-UI": "1"}
+
+    async def post(json, headers=ours):
+        response = await client.post(url, json=json, headers=headers)
+        return response.status_code, response.json()
+
+    async with app.router.lifespan_context(app):
+        assert (await client.get("/api/state")).json()["actions"]
+        assert (await post({"release": release}, {}))[0] == 403
+        assert (await post({"release": "../x"}))[0] == 422
+        assert not seen
+        assert await post({"release": release}) == (202, {"attempt": "new"})
+        [(head, body)] = seen
+        assert body == {"job": "abc", "release": release}
+        assert "authorization: bearer secret" in head
+        assert await post({"release": release}) == (409, {"detail": "superseded"})
+        assert await post({"release": release}) == (502, {"detail": "worker_error"})
+        server.close()
+        await server.wait_closed()
+        assert await post({"release": release}) == (
+            503,
+            {"detail": "worker_unavailable"},
+        )
