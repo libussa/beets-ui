@@ -1,15 +1,44 @@
+# Beets with its web player, the worker, and the UI. See the README for the
+# Beets settings and the token.
 services:
-  ui:
-    image: ghcr.io/libussa/beets-ui
-    build: .
-    ports:
-      - "127.0.0.1:${BEETS_UI_PORT:-8000}:8000"
+  beets:
+    image: lscr.io/linuxserver/beets:2.15.0
     environment:
-      BEETS_UI_DEMO: "${BEETS_UI_DEMO:-0}"
-      BEETS_UI_WORKER: "${BEETS_UI_WORKER:-}"
-      BEETS_UI_WORKER_TOKEN: "${BEETS_UI_WORKER_TOKEN:-}"
+      PUID: 1000 # The UI runs as this user too.
+      PGID: 1000
+      TZ: Etc/UTC
+      DOCKER_MODS: linuxserver/mods:universal-package-install
+      INSTALL_PIP_PACKAGES: https://github.com/libussa/beets-ui/archive/main.zip#subdirectory=worker
+      BEETS_UI_WORKER_TOKEN: ${BEETS_UI_WORKER_TOKEN:?Set it in .env}
+    configs:
+      - source: worker
+        target: /custom-services.d/worker
+        mode: 0755
     volumes:
-      - "${BEETS_UI_FEED:-./.bench/feed}:/feed:ro"
+      - ./beets:/config
+      - ./music:/music
+      - ./downloads:/downloads:ro
+    restart: unless-stopped
+
+  ui:
+    image: ghcr.io/libussa/beets-ui:edge
+    environment:
+      BEETS_UI_WORKER: http://beets:8338
+      BEETS_UI_WORKER_TOKEN: ${BEETS_UI_WORKER_TOKEN:?Set it in .env}
+    ports:
+      - 127.0.0.1:8000:8000 # There is no login. See the README.
+    volumes:
+      - ./beets/inbox:/feed:ro
       - state:/data
+    depends_on: [beets]
+    restart: unless-stopped
+
+configs:
+  worker:
+    content: |
+      #!/usr/bin/with-contenv bash
+      s6-setuidgid abc touch /config/import.lock
+      exec s6-setuidgid abc beet worker
+
 volumes:
   state:

@@ -9,6 +9,9 @@ as importing a release you reviewed. Beets works the same without the UI.
 pip install beets-ui-worker
 ```
 
+There is no release yet. Until then, install
+`https://github.com/libussa/beets-ui/archive/main.zip#subdirectory=worker`.
+
 Install it in the environment of Beets. It uses internals of Beets, so it only
 accepts the version it was tested with, and pip replaces another one. Then load
 the plugins.

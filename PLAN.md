@@ -246,7 +246,7 @@ Make the repository fit to publish, build and update without this bench.
 3. **Build and dependencies** — **Done.** Replace httpx with httpx2, move to
    Python 3.15, and leave no version that only a person would remember to
    update.
-4. **GitHub** — **Written**, not run yet, as there is no repository. Run every
+4. **GitHub** — **Done.** Run every
    check on each change, publish the UI image to ghcr.io, and let Dependabot
    propose grouped updates.
 5. **PyPI** — **Packaged and checked**, not published yet. Publish the Beets

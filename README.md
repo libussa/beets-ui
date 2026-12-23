@@ -1,214 +1,146 @@
 # beets UI
 
-An import inbox for one Beets library. Beets keeps running separately. The
-web service reads reports, stores history in SQLite and streams updates to
-the browser. It has no access to Docker or your music. With the optional
-worker it can ask Beets to import an album you reviewed. Without it, you
-can still set albums aside, which changes nothing in Beets.
+A web inbox and library manager for [Beets](https://beets.io). Beets imports
+what it is sure about. Everything else waits here for you, with the evidence to
+decide.
 
-## Run locally
+![The inbox, with a release compared to the files](docs/inbox.png)
 
-To explore all inbox states without a Beets installation, run the demo
-from the repository root and open [localhost:8000](http://127.0.0.1:8000).
-Demo mode uses invented albums in memory and ignores the feed and SQLite
-database.
+- **Review imports.** See why Beets skipped an album, compare its candidates
+  with your files, and import the right release or the files as they are.
+- **Settle duplicates.** Compare the download with the album you have, then
+  keep one or both. The old album goes only after the new files are checked.
+- **Browse the library.** Search, see quality and origin, and delete albums.
+- **Maintain it.** Find missing tracks, covers and duplicates, fetch what is
+  missing, and preview new metadata before it is written.
+
+Automatic imports go on while the UI is down, and it never changes a download. The
+[guide](docs/guide.md) covers every part.
+
+| Library | Duplicate |
+| --- | --- |
+| ![Albums as covers](docs/library.png) | ![A duplicate beside the album in the library](docs/duplicate.png) |
+
+## Try it
+
+The demo uses invented albums and needs no Beets. Open
+[localhost:8000](http://localhost:8000).
 
 ```bash
-BEETS_UI_DEMO=1 docker compose up --build
+docker run --rm -p 127.0.0.1:8000:8000 -e BEETS_UI_DEMO=1 ghcr.io/libussa/beets-ui:edge
 ```
 
-To view your own reports, follow the [worker guide](worker/README.md)
-and start the UI with the report directory at `.bench/feed` or set
-`BEETS_UI_FEED` to its path. A new installation starts empty.
+## How it works
 
-```bash
-docker compose up --build
+```mermaid
+flowchart LR
+  D[Your download client] -->|beet import -q| B
+  subgraph Beets
+    B[inbox plugin] --> F[(Reports)]
+    W[worker plugin]
+  end
+  F -->|read-only| U[beets UI]
+  U -->|what you ask for| W
 ```
 
-Compose binds to loopback. Set `BEETS_UI_PORT` to change the host port.
-The normal service mounts `BEETS_UI_FEED` read-only and stores history in the
-project's `state` volume. Use a separate Compose project and feed per library.
-The service has no login. Keep it private behind Traefik and oauth2-proxy.
+Two plugins run inside Beets. `inbox` reports every import to a folder that the
+UI reads. `worker` runs what you ask for in the UI. Only Beets touches your
+music and its database. The UI has access to neither.
 
 ## Install
 
-Each release has an image, `ghcr.io/libussa/beets-ui`, and a package with the
-plugins for Beets, [beets-ui-worker](worker/README.md). Use the same version of
-both. The image tag `latest` is the last release and `edge` the main branch.
-The [Compose file](compose.yaml) shows the settings of the image. It listens on
-port 8000 and runs as user 1000.
+You need Docker Compose 2.24 or newer. The example runs the
+[LinuxServer image](https://docs.linuxserver.io/images/docker-beets/) of Beets.
+There is no release yet, so it follows the main branch.
 
-## Inspect imports
+1. Create a folder with [compose.yaml](compose.yaml) and these folders. Both
+   containers run as user 1000, which must own them.
 
-- **Inbox** shows the latest attempt for each source. Open an album to
-  inspect the outcome, source, timeline and available candidates. Percentages
-  show similarity derived from Beets distance. The line below names where the
-  release differs from your files, most costly first. A value that the file
-  tags or the origin file agree with is left out. Expand a release to compare
-  it with the file tags and origin metadata, see how many points each
-  difference costs, and check matched, missing and extra tracks. Highlighted
-  rows are the fields Beets penalized. It scores the tags used for matching,
-  which can include origin values and your configured preferences. Links open the release page or a
-  prefilled MusicBrainz search. **Beets evidence** holds the raw report.
-- **Import this release** appears on MusicBrainz candidates when the worker
-  is configured and the reviewed files can be verified. Confirm it, then
-  follow the outcome at the top of the page. A changed source or release
-  returns to review, and an album already in the library is never replaced.
-- **Import as-is** brings in an album without choosing a release, using the
-  tags on disk. It has the same checks as importing a release, so an album
-  already in the library is refused. Old skips need **Match again** first.
-- **Match again** repeats the search for an album that needs attention, also
-  with the worker. It refreshes the review and never imports, even when the
-  new match is strong. Use it after a failed lookup, a changed source or an
-  old skip. The worker also repeats a failed lookup by itself, up to four
-  times over about a day. The album shows when the next try is due. If only
-  the failed lookup kept the watcher from importing it, a strong MusicBrainz
-  match is then imported. A weak match or a duplicate waits for you.
-  Discs in folders beside each other are reviewed as one album, even if the
-  watcher took them one by one.
-- **Use a release link** loads one MusicBrainz release that the search did not
-  offer. Paste its link or ID, compare it with your files, then import it. It
-  replaces the listed candidates until you match again.
-- **Ignore** hides an album until its audio files or `origin.yaml` change.
-  **Defer for a week** also brings it back after seven days. Repeat attempts
-  on the same files stay hidden, unless one leaves a partial import or an
-  unknown outcome. Find both in their own tabs and use **Move back to
-  inbox** to restore one, or **Move back all** for those listed. No worker is needed. With one, its automatic
-  lookups also stop until then. Nothing is deleted, and the watcher can
-  still import the album if it sees the folder again.
-- **Activity** retains earlier attempts and successful imports. Filter by
-  status or press `/` to search. Open the header indicator for feed errors
-  and the last observed import and snapshot times. A connected browser
-  cannot establish whether the watcher is running.
-- **Library** shows every album, newest first, as covers in one of three
-  sizes or as a list. The browser remembers the choice. Search by artist,
-  album, year or track, and filter by format. Open an album for its tracks,
-  quality, size and folder, and to see how it was imported. This reads the
-  library through the worker. Without it, the page shows up to 24 albums
-  from the latest snapshot.
-- **Library check**, the last button in the Library toolbar, scans for missing
-  files, incomplete albums, duplicate albums, missing covers and files that
-  the library does not use. Open a duplicate to compare both albums side by
-  side, then open the one to delete. A scan changes nothing. The last result stays until you scan again,
-  so an album you have since fixed is still listed.
-- **Repairs** appear in the details of an album that lacks something.
-  **Fetch a cover** lets Beets look for one with its fetchart plugin.
-  **Find the download** looks through your downloads for the files that are
-  gone or the tracks it never had. If one helps, compare it and replace the
-  album. The old one is deleted only after the new files are checked.
-- **Update metadata**, in an album's details, looks up its release again and
-  shows what differs from the library and from the tags in the files, also
-  where another program changed them. **Write these changes** then writes
-  exactly that. Files and folders keep their names. There is no undo, so
-  restore a backup to go back.
-- **Where it came from**, in an album's details, shows the download folder,
-  when its files were written, when and how it was imported, and its album
-  tags before and after. An open import has the same under **Source
-  details**. Anything that was not recorded at the time shows as unknown.
-- **Delete album**, at the end of an album's details, removes it from the
-  library and its files from disk, after you confirm. The original download
-  is not touched. Logs and other files that Beets does not track stay, and
-  are listed with the result. **Activity** keeps a list of deletions.
+   ```bash
+   curl -O https://raw.githubusercontent.com/libussa/beets-ui/main/compose.yaml
+   ```
 
-**Pause imports**, under the header indicator, makes new downloads wait until
-you resume. An import that is running finishes first. What you ask for in the
-UI still runs, automatic retries do not. The pause survives a restart of the
-worker, but holds nothing while the worker is down. The notice says when a
-pause does not hold yet or any more. An import you start by
-hand under the watcher's lock waits as well.
+   ```bash
+   mkdir -p beets/inbox music downloads
+   ```
 
-An import that has not reported for 30 minutes shows a **notice**, since others
-may wait for it. Nothing is stopped automatically.
+2. Create a token that the UI and the worker share.
 
-A **missed download** is one that landed while the watcher or Beets was
-stopped. The worker can look for them and put them in the inbox to match and
-review. It never imports them by itself. **Match all** looks up everything
-that was never matched, one after the other.
+   ```bash
+   echo "BEETS_UI_WORKER_TOKEN=$(openssl rand -hex 32)" > .env
+   ```
 
-To **undo an import**, delete its album, then open the import in **Activity**
-and match it again.
+3. Save this as `beets/config.yaml`, or add the same settings to yours.
 
-A **duplicate** can be compared with the album in the library: format, bit
-depth, sample rate, size, tracks and edition. Keep the existing album, keep
-both, replace the old one, or defer. Replacing deletes the old album from
-disk only after the new files are checked.
+   ```yaml
+   plugins: musicbrainz fetchart web inbox worker
+   directory: /music
+   library: /config/musiclibrary.blb
+   import:
+     copy: yes
+     incremental: yes
+     duplicate_action: skip # Duplicates wait for you in the UI.
+   web:
+     host: 0.0.0.0
+   worker:
+     host: 0.0.0.0
+     lock: /config/import.lock
+     downloads: [/downloads] # Also reports what was never imported.
+   ```
 
-The [worker guide](worker/README.md) covers the report directory,
-snapshot command and optional watcher events. The passive observer
-leaves existing duplicate policy unchanged. A live policy of `remove` can
-still replace albums. Nothing in this release installs a watcher or changes
-an existing Beets installation. The [worker guide](worker/README.md#import-a-reviewed-album)
-covers the lock, network and token it needs. What comes
-next is in [PLAN.md](PLAN.md).
+4. Start it, and open [localhost:8000](http://localhost:8000). The first start
+   takes a minute or two, as it installs the plugins.
 
-## Develop and test
+   ```bash
+   docker compose up -d
+   ```
 
-Use uv, which brings its own Python 3.15, and Node 22.12 or newer. From the repository
-root, install and build the frontend.
+5. Import an album. Run this from your download client or a folder watcher for
+   each finished download. The lock keeps it from running beside an import of
+   the UI.
 
-```bash
-npm --prefix web --cache "$HOME/.cache/npm" ci
-```
+   ```bash
+   docker compose exec -u abc beets flock /config/import.lock beet import -q "/downloads/ALBUM"
+   ```
 
-```bash
-npm --prefix web --cache "$HOME/.cache/npm" run build
-```
+**The UI has no login.** The example only listens on this machine. To open it
+to others, put it behind a proxy that asks for one, such as
+[oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/). Never publish the
+port of the worker, 8338.
 
-Serve the built site and API together. For hot reload, run the Vite dev
-server in another terminal. It proxies the API to port 8000.
+To add it to a Beets that you run in another way, install the plugins there and
+run `beet worker` as a service. The [worker guide](worker/README.md) has the
+details.
 
-```bash
-BEETS_UI_DEMO=1 uv run --locked uvicorn backend.app:app
-```
+## Settings
 
-```bash
-npm --prefix web --cache "$HOME/.cache/npm" run dev
-```
+The UI image takes these variables.
 
-Run the backend tests with disposable SQLite databases.
+| Variable | Default | |
+| --- | --- | --- |
+| `BEETS_UI_WORKER` | none | Address of the worker. Without it, the UI only shows the reports. |
+| `BEETS_UI_WORKER_TOKEN` | none | The token of the worker. |
+| `BEETS_UI_FEED` | `/feed` | Folder with the reports of the `inbox` plugin. |
+| `BEETS_UI_DB` | `/data/ui.sqlite` | History and decisions. Keep `/data` in a volume. |
+| `BEETS_UI_DEMO` | `0` | `1` shows invented albums instead. |
 
-```bash
-uv run --locked pytest -q
-```
+The worker has its settings in the Beets configuration.
 
-Build the worker package and check it offline in the Beets image named in
-[its Dockerfile](worker/checks/Dockerfile). The checks include changed sources
-and imports killed at each stage. Name parts to run only those, and set `JOBS`
-to run fewer at once.
+| Setting | Default | |
+| --- | --- | --- |
+| `host`, `port` | `127.0.0.1`, `8338` | Where it listens. |
+| `lock` | none | An existing file that every automatic import locks. |
+| `downloads` | none | Folders to search for downloads that were never imported. |
+| `missed_minutes` | `60` | How long a download must be still before it counts as missed. |
+| `retry_minutes` | `[10, 60, 360, 1440]` | Waits before a failed lookup is repeated. |
 
-```bash
-worker/checks/check.sh
-```
+## Good to know
 
-Each part prints its folder. The reports of `inbox` make a feed to look at.
+- One UI serves one library. Run another pair for a second one.
+- The plugins use internals of Beets and accept version 2.15 only.
+- You can import releases from MusicBrainz. Those from Discogs are only shown.
+- Deleting, replacing and rewriting tags have no undo. Keep a backup.
 
-```bash
-BEETS_UI_FEED=.bench/checks.XXXXXX/config/inbox BEETS_UI_DB=.bench/checks.XXXXXX/ui.sqlite uv run --locked uvicorn backend.app:app
-```
+## Contributing
 
-With the frontend built, install the Playwright browser if it is missing.
-
-```bash
-web/node_modules/.bin/playwright install chromium
-```
-
-Run desktop and mobile checks. Playwright starts an isolated demo on port
-17925 and shuts it down after the tests.
-
-```bash
-uv run --locked npm --prefix web --cache "$HOME/.cache/npm" test
-```
-
-## Release
-
-Every push to `main` is checked and published as `edge`. For a release, set the
-version of the worker package and commit it. Then push a tag with the same
-version, which publishes the image and the package.
-
-```bash
-uv version --project worker --bump minor
-```
-
-```bash
-git tag v0.9.0
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md). The license is [MIT](LICENSE).
