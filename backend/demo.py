@@ -96,6 +96,7 @@ def request(jobs, operation, key, release):
             "id": f"requested-{len(jobs)}",
             "release_id": release,
             "decision": {"accept": "manual", "as-is": "as-is"}.get(operation),
+            "whole": True,
             "retries": 0,
             "retry_at": None,
             "history": [Step(at=datetime.now(UTC), status="queued")],
@@ -288,7 +289,7 @@ def demo():
             )
         ],
     )
-    add(7, 150, "needs_review", "historical_skip")
+    add(7, 150, "needs_review", "historical_skip", whole=False)
     for i, album in enumerate(albums, 8):
         add(
             i,

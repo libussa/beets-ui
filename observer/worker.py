@@ -28,8 +28,19 @@ from beets.autotag.match import Recommendation
 from beets.dbcore.query import PathQuery
 from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
+from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
-from beetsplug.inbox import FEED, as_is, candidate, content, emit, publish, release_id
+from beetsplug.inbox import (
+    FEED,
+    as_is,
+    base,
+    candidate,
+    content,
+    discs,
+    emit,
+    publish,
+    release_id,
+)
 from requests import RequestException
 
 log = logging.getLogger("beets")
@@ -52,6 +63,31 @@ def attempts():
             except ValueError:
                 log.warning(f"Ignoring unreadable report {path.name}")
     return sorted(jobs, key=lambda job: (job["history"][-1]["at"], job["id"]))
+
+
+def folders(job):
+    """The folders of the album. One that was never read has no list."""
+    return job.get("folders") or [job["source"]]
+
+
+def covers(job):
+    """Every folder an attempt read, including those inside an album folder."""
+    return {*job.get("covers", []), *folders(job)}
+
+
+def latest(jobs):
+    """The newest attempt that covers each folder. One can cover several discs."""
+    return {folder: job for job in jobs for folder in covers(job)}
+
+
+def added(lib, job):
+    """The album an attempt brought in, by the worker or by Beets on its own."""
+    if album := stamped(lib, job["id"]):
+        return album
+    album = job.get("album_id") and lib.get_album(job["album_id"])
+    # The ID of a removed album can be used again.
+    same = album and (album.mb_albumid or None) == job["release_id"]
+    return album if same else None
 
 
 def stamped(lib, key):
@@ -92,8 +128,11 @@ def skips():
 
 class ReviewSession(ImportSession):
     def __init__(self, lib, job):
-        super().__init__(lib, None, [os.fsencode(job["source"])])
+        self.folders = discs(Path(job["source"]))
+        super().__init__(lib, None, [os.fsencode(folder) for folder in self.folders])
         self.job = job  # The observer reports to this attempt.
+        self.reviewed = folders(job)  # Before the observer updates them
+        self.joined = False
         self.operation = job["request"]["operation"]
         self.decision = DECISIONS[self.operation]
         self.release = job["request"]["release"]
@@ -115,7 +154,9 @@ class ReviewSession(ImportSession):
                 self.reason = "strong_match" if strong else "weak"
             return Action.SKIP
         # Checked here because a lookup can take long enough for files to change.
-        if content(Path(self.job["source"])) != self.job["content"]:
+        if [str(folder) for folder in self.folders] != self.reviewed or content(
+            self.folders
+        ) != self.job["content"]:
             self.reason = "source_changed"
             return Action.SKIP
         if self.operation == "as-is":
@@ -134,13 +175,30 @@ class ReviewSession(ImportSession):
         self.reason = "release_missing"
         for match in task.candidates:
             if release_id(match.info) == self.release:
-                if shown(candidate(match, Path(self.job["source"]))) == self.agreed:
+                if shown(candidate(match, base(self.folders))) == self.agreed:
                     # Stored with the album, in the transaction that adds it.
                     match.info[STAMP] = self.job["id"]
                     self.imported = task.paths
                     return match
                 self.reason = "release_changed"
         return Action.SKIP
+
+    def join(self, task):
+        """Beets reads one folder at a time. Turn its first task into the whole
+        album, starting at the source, and drop the tasks of the other discs."""
+        if len(self.folders) == 1:
+            return None
+        if self.joined:
+            return []
+        self.joined = True
+        task.paths, task.items = [], []
+        for folder in map(os.fsencode, self.folders):
+            factory = ImportTaskFactory(folder, self)
+            task.paths.append(folder)
+            for found, files in factory.paths():
+                task.paths += [path for path in found if path != folder]
+                task.items += filter(None, map(factory.read_item, files))
+        return None
 
     def get_duplicate_action(self, task, found_duplicates):
         return DuplicateAction.SKIP  # Whatever the configured policy
@@ -150,12 +208,9 @@ def run(lib, key):
     """Import or match one queued attempt. Runs in its own process, holding the lock."""
     fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
     job = read(key)
-    folder = Path(job["source"])
     # An album from an earlier attempt may no longer look like this one.
     for earlier in attempts():
-        if earlier["source"] == job["source"] and (
-            album := stamped(lib, earlier["id"])
-        ):
+        if covers(earlier) & covers(job) and (album := added(lib, earlier)):
             done = earlier["history"][-1]["status"] == "imported"
             outcome = (
                 ("duplicate", "duplicate") if done else ("failed", "partial_import")
@@ -164,8 +219,12 @@ def run(lib, key):
             return
     # Beets treats a source the library already names as a reimport and replaces
     # those rows. An interrupted import leaves such rows, stamped by us.
-    rows = list(lib.items(PathQuery("path", os.fsencode(folder))))
-    if rows or lib.contains(folder):
+    rows = [
+        item
+        for folder in folders(job)
+        for item in lib.items(PathQuery("path", os.fsencode(folder)))
+    ]
+    if rows or any(lib.contains(Path(folder)) for folder in folders(job)):
         ours = any(item.get(STAMP) for item in rows)
         emit(
             job,
@@ -174,7 +233,7 @@ def run(lib, key):
             duplicates=sorted({item.album_id for item in rows if item.album_id}),
         )
         return
-    if not folder.is_dir():
+    if not all(Path(folder).is_dir() for folder in folders(job)):
         emit(job, "needs_review", "source_missing", content=None)
         return
     release = job["request"]["release"]
@@ -221,6 +280,9 @@ def run(lib, key):
         emit(job, "needs_review", "no_task", content=None)
     if incremental and "receipt" in job:
         ImportState().history_add(session.imported)
+        # The watcher may take the discs one by one.
+        for folder in session.folders:
+            ImportState().history_add([os.fsencode(folder)])
     plugins.send("import", lib=lib, paths=session.paths)
 
 
@@ -266,11 +328,6 @@ class Refused(Exception):
     pass
 
 
-def retryable(job):
-    """Whether the source holds the whole album, or was never read."""
-    return job.get("whole", "fingerprint" not in job)
-
-
 def lookup_failed(job):
     """A failed import the user confirmed does not count. It keeps its review."""
     reason = job["history"][-1]["reason"]
@@ -278,7 +335,6 @@ def lookup_failed(job):
         # A restart must not end the automatic retries early.
         (reason == "provider_failure" or reason == "interrupted" and job.get("retries"))
         and job.get("request", {}).get("operation", "retry") == "retry"
-        and retryable(job)
     )
 
 
@@ -314,8 +370,7 @@ class Worker:
             job = next((job for job in [*jobs, *skips()] if job["id"] == key), None)
             if not job:
                 raise Refused("unknown_job")
-            seen = [j for j in jobs if j["source"] == job["source"]]
-            if seen and job != seen[-1]:
+            if latest(jobs).get(job["source"], job)["id"] != key:
                 raise Refused("superseded")
             status = job["history"][-1]["status"]
             if operation != "retry":
@@ -326,12 +381,13 @@ class Worker:
                 # Every untitled album would look like a duplicate of the first.
                 if operation == "as-is" and not job["as_is"]["title"]:
                     raise Refused("untitled")
-            elif status not in (
-                "needs_review",
-                "failed",
-                "duplicate",
-            ) or not retryable(job):
+            elif status not in ("needs_review", "failed", "duplicate"):
                 raise Refused("not_retryable")
+            else:
+                # Review all discs together, whichever of them was reported.
+                found = [str(folder) for folder in discs(Path(job["source"]))]
+                covered = sorted(covers(job))
+                job = {**job, "source": found[0], "folders": found, "covers": covered}
             attempt = {
                 **job,
                 "id": uuid4().hex,
@@ -354,10 +410,14 @@ class Worker:
         waiting = []
         jobs = attempts()
         followed = {job["request"]["job"] for job in jobs if "request" in job}
-        for job in {job["source"]: job for job in jobs}.values():
+        newest = latest(jobs)
+        for job in jobs:
             retries = job.get("retries", 0)
             if (
                 lookup_failed(job)
+                and newest[job["source"]] is job
+                # Bringing in other discs could replace a review of them.
+                and folders(job) == [str(f) for f in discs(Path(job["source"]))]
                 and job["id"] not in followed
                 and retries < len(self.delays)
             ):
@@ -492,6 +552,10 @@ class WorkerPlugin(plugins.BeetsPlugin):
                 "retry_minutes": [10, 60, 360, 1440],
             }
         )
+        self.register_listener("import_task_created", self.created)
+
+    def created(self, session, task):
+        return session.join(task) if isinstance(session, ReviewSession) else None
 
     def commands(self):
         cmd = ui.Subcommand("worker", help="Run imports requested in the UI")

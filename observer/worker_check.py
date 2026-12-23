@@ -41,7 +41,9 @@ parts = {
         "Untitled",
     ],
     "automatic": ["Back", "Dead", "Chosen"],
-    "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings", "Linked"],
+    "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Linked"],
+    "discs": ["Siblings", "Cut"],
+    "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -171,8 +173,8 @@ def outcome(attempt):
     raise AssertionError("No outcome")
 
 
-def accept(name):
-    status, attempt = post(jobs(name)[-1]["id"], ids[name])
+def accept(name, album=None):
+    status, attempt = post(jobs(name)[-1]["id"], ids[album or name])
     assert status == 202, attempt
     return outcome(attempt)
 
@@ -233,19 +235,44 @@ if part == "as_is":
     Path("/downloads/Mixed/3.flac").write_bytes(b"damaged")
 if part == "retries":
     shutil.copytree("/downloads/Skipped", "/downloads/Boxed")
-    for name in ("Discs", "Siblings", "Boxed"):
+    for name in ("Discs", "Boxed"):
         for n in (1, 2):
             disc = Path("/downloads", name, f"CD{n}")
             disc.mkdir()
             (disc.parent / f"{n}.flac").rename(disc / "01.flac")
-    Path("/downloads/Siblings").rename("/downloads/Box")
-    for n in (1, 2):
-        Path(f"/downloads/Box/CD{n}").rename(f"/downloads/Siblings CD{n}")
-    Path("/downloads/Box").rmdir()
-    catalog["search"]["Siblings CD1"] = catalog["search"].pop("Siblings")
+if part == "discs":
+    for name in names:
+        for n in (1, 2):
+            disc = Path(f"/downloads/{name} CD{n}")
+            disc.mkdir()
+            Path(f"/downloads/{name}/{n}.flac").rename(disc / "01.flac")
+            catalog["search"][disc.name] = catalog["search"][name]
+        Path("/downloads", name).rmdir()
     save()
+if part == "layouts":
+    root = Path("/downloads")
+    for name in names:
+        if name == "Edition":
+            shutil.copytree(root / name, root / f"{name} [CD] (1991)")
+            (root / name).rename(root / f"{name} [CD] (2011)")
+            continue
+        (root / name).rename(root / f"{name} CD1")
+        (root / f"{name} CD2").mkdir()
+        (root / f"{name} CD1/2.flac").rename(root / f"{name} CD2/2.flac")
+    (root / "Nest CD2/FLAC").mkdir()
+    (root / "Nest CD2/2.flac").rename(root / "Nest CD2/FLAC/2.flac")
+    (root / "Empty CD3").mkdir()
+    (root / "Left CD1/1.flac").rename(root / "Left CD2/1.flac")
+    (root / "Left CD1/cover.txt").write_text("no audio")
+    for folder in root.iterdir():
+        catalog["search"][folder.name] = catalog["search"][folder.name.split()[0]]
+    catalog["search"]["FLAC"] = catalog["search"]["Nest"]
+    save()
+    # It returns tasks from the event the worker uses to join discs.
+    settings = (config / "config.yaml").read_text()
+    (config / "config.yaml").write_text(settings.replace("crash", "crash filefilter"))
 downloads = file_hashes(Path("/downloads"))
-if part == "retries":
+if part in ("retries", "discs", "layouts"):
     subprocess.run(["beet", "import", "-q", "/downloads"], check=True)
 else:
     subprocess.run(
@@ -546,6 +573,115 @@ def automatic():
     assert outcome(jobs("Dead")[-1]["id"])[1] == "provider_failure"
 
 
+def lone(disc, *options):
+    """What a watcher reports when it takes one disc at a time."""
+    subprocess.run(
+        ["beet", *options, "import", "-q", "-I", f"/downloads/{disc}"], check=True
+    )
+    return jobs(Path(disc).name)[-1]
+
+
+def layouts():
+    # Audio below a disc folder, and a disc folder without any.
+    # Taken alone, such a disc still belongs to the album.
+    reviewed = jobs("Nest CD1")[-1]
+    inner = lone("Nest CD2/FLAC")
+    assert inner["source"].endswith("CD2/FLAC") and not inner["content"]
+    assert retry(inner["id"])[2]["folders"] == reviewed["folders"]
+    assert accept("Nest CD1", "Nest")[0] == "imported"
+    assert retry(lone("Nest CD2/FLAC")["id"])[0] == "duplicate" and albums() == 1
+    assert accept("Empty CD1", "Empty")[0] == "imported"
+    status, reason, job = retry(lone("Left CD2")["id"])
+    assert (status, reason) == ("needs_review", "weak") and job["content"]
+    assert accept("Left CD1", "Left")[0] == "imported" and albums() == 3
+
+    # Beets takes the first disc for a release of its own. The other one must not
+    # bring it in again.
+    second = lone("Double CD2")["id"]
+    single = release("Double")
+    single["tracks"] = single["tracks"][:1]
+    releases[spare] = single
+    catalog["search"]["Double CD1"] = [spare]
+    save()
+    (config / "copy.yaml").write_text("import: {move: no, copy: yes, delete: no}")
+    first = lone("Double CD1", "-c", "/config/copy.yaml")
+    assert first["history"][-1]["status"] == "imported" and albums() == 4
+    status, _, job = retry(second)
+    assert status == "duplicate" and job["duplicates"] == [first["album_id"]]
+
+    # Years are not disc numbers.
+    for year in (1991, 2011):
+        job = lone(f"Edition [CD] ({year})")
+        assert len(job["folders"]) == 1 and job["content"]
+        status, _, job = retry(job["id"])
+        assert status == "needs_review" and len(job["folders"]) == 1
+
+    # A lone disc waits for the user, as the others may have a review.
+    catalog["search"]["Empty CD2"] = "error"
+    save()
+    failed = lone("Empty CD2")
+    assert failed["history"][-1]["reason"] == "provider_failure"
+    retry(jobs("Edition [CD] (1991)")[-1]["id"])
+    time.sleep(1)
+    assert jobs("Empty CD2")[-1] == failed
+
+
+def siblings():
+    def names_of(job):
+        return [Path(folder).name for folder in job["folders"]]
+
+    # Beets joined them, given the folder above.
+    both = jobs("Siblings CD1")[-1]
+    assert names_of(both) == ["Siblings CD1", "Siblings CD2"] and both["content"]
+    second = lone("Siblings CD2")
+    assert names_of(second) == ["Siblings CD2"] and not second["content"]
+    assert post(second["id"], ids["Siblings"]) == (409, "not_reviewable")
+
+    # From either disc, a new match brings them together again.
+    status, reason, job = retry(second["id"])
+    assert (status, reason) == ("needs_review", "weak") and job["whole"]
+    assert job["source"] == both["source"] and names_of(job) == names_of(both)
+    mapping = job["candidates"][0]["mapping"]
+    assert {(t["file"], t["target"]) for t in mapping} == {
+        ("Siblings CD1/01.flac", "Sun"),
+        ("Siblings CD2/01.flac", "Moon"),
+    }
+    assert post(both["id"], ids["Siblings"]) == (409, "superseded")
+
+    # A change in any disc counts, and so does another disc.
+    extra = Path("/downloads/Siblings CD2/notes.txt")
+    extra.write_text("new")
+    assert accept("Siblings CD1", "Siblings")[:2] == ("needs_review", "source_changed")
+    extra.unlink()
+    third = Path("/downloads/Siblings CD3")
+    assert retry(jobs("Siblings CD1")[-1]["id"])[0] == "needs_review"
+    third.mkdir()
+    assert accept("Siblings CD1", "Siblings")[:2] == ("needs_review", "source_changed")
+    third.rmdir()
+    assert retry(jobs("Siblings CD1")[-1]["id"])[0] == "needs_review"
+    status, _, job = accept("Siblings CD1", "Siblings")
+    assert status == "imported" and albums() == 1
+    assert len(list(Path("/music").rglob("*.flac"))) == 2
+
+    # The watcher does not take the discs again. If told to, neither disc can
+    # bring the album in twice.
+    count = len(jobs("Siblings CD1")) + len(jobs("Siblings CD2"))
+    for n in (1, 2):
+        subprocess.run(
+            ["beet", "import", "-q", f"/downloads/Siblings CD{n}"], check=True
+        )
+    assert len(jobs("Siblings CD1")) + len(jobs("Siblings CD2")) == count
+    again = retry(lone("Siblings CD2")["id"])
+    assert again[0] == "duplicate" and again[2]["duplicates"] == [job["album_id"]]
+
+    # Interrupted between the discs. The leftovers name the second one.
+    plan.write_text("copy")
+    status, attempt = post(jobs("Cut CD1")[-1]["id"], None, operation="as-is")
+    assert status == 202 and outcome(attempt)[:2] == ("failed", "partial_import")
+    assert retry(lone("Cut CD2")["id"])[:2] == ("failed", "partial_import")
+    assert albums() == 2
+
+
 def retries():
     down = jobs("Down")[-1]
     assert down["history"][-1]["reason"] == "provider_failure"
@@ -590,7 +726,7 @@ def retries():
     assert job["release_id"] is None and job["decision"] is None
     assert accept("Linked")[0] == "imported" and albums() == count + 1
 
-    # Discs under one folder are one source. Sibling folders are not.
+    # Discs under one folder are one source.
     _, reason, job = retry(jobs("Discs")[-1]["id"])
     assert reason == "weak"
     mapping = job["candidates"][0]["mapping"]
@@ -599,16 +735,6 @@ def retries():
         ("CD2/01.flac", "Moon"),
     }
     assert accept("Discs")[0] == "imported"
-    siblings = jobs("Siblings CD1")[-1]
-    assert len(siblings["candidates"][0]["mapping"]) == 2 and not siblings["content"]
-    assert post(siblings["id"], None) == (409, "not_retryable")
-    # Given one disc on its own, Beets does not know about the other.
-    subprocess.run(
-        ["beet", "import", "-q", "-I", "/downloads/Siblings CD1"], check=True
-    )
-    alone = jobs("Siblings CD1")[-1]
-    assert alone["id"] != siblings["id"] and not alone["content"]
-    assert post(alone["id"], None) == (409, "not_retryable")
 
     # Both copies are in the library but one is damaged. Neither a new match nor
     # another release may import the same download beside it.
@@ -650,6 +776,8 @@ worker = start()
     "retries": retries,
     "as_is": without_a_release,
     "automatic": automatic,
+    "discs": siblings,
+    "layouts": layouts,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

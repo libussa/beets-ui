@@ -97,6 +97,16 @@ test('match an album again and return to its new review', async ({ page }) => {
   await expect(row).toContainText('Just now')
 })
 
+test('a single disc asks for the others', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Orchard Songs/ }).click()
+  const details = page.getByRole('complementary')
+  await expect(details).toContainText('Match again to review them together')
+  await details.getByRole('button', { name: 'Match again' }).click()
+  await expect(page.getByRole('status')).toContainText('Needs review')
+  await expect(details).not.toContainText('Match again to review them together')
+})
+
 test('review a release from a pasted link', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Tidal Memory/ }).click()

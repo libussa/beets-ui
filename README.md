@@ -52,6 +52,8 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   new match is strong. Use it after a failed lookup, a changed source or an
   old skip. The worker also repeats a failed lookup by itself, up to four
   times over about a day. The album shows when the next try is due.
+  Discs in folders beside each other are reviewed as one album, even if the
+  watcher took them one by one.
 - **Use a release link** loads one MusicBrainz release that the search did not
   offer. Paste its link or ID, compare it with your files, then import it. It
   replaces the listed candidates until you match again.

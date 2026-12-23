@@ -53,6 +53,7 @@ export type Job = Metadata &
   Omit<Step, 'at'> & {
     id: string
     source: string
+    folders: string[]
     updated: string | null
     origin: boolean | null
     tags: Tags | null

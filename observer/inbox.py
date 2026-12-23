@@ -118,9 +118,51 @@ def origin_tags(folder):
     return tags
 
 
-def fingerprint(folder, items):
+def numbered(folder):
+    """This folder and those beside it that look like discs of the same album. Beets
+    joins folders whose names differ from a digit on. Years and sample rates would
+    pass too, so the number must be short and different for each folder."""
+    for pattern in MULTIDISC_PATTERNS:
+        if (match := pattern.match(folder.name)) and folder.is_dir():
+            disc = re.compile(re.escape(match[1]) + r"(\d{1,2})(?!\d)", re.IGNORECASE)
+            found = {
+                path: int(number[1])
+                for path in folder.parent.iterdir()
+                if (number := disc.match(path.name)) and path.is_dir()
+            }
+            if folder in found and len(set(found.values())) == len(found):
+                return sorted(found, key=lambda path: path.name.lower())
+            break
+    return []
+
+
+def discs(folder):
+    """All folders of the album this one belongs to, or the folder alone. A disc
+    can keep its audio one level down."""
+    for disc in (folder, folder.parent):
+        if len(found := numbered(disc)) > 1:
+            return found
+    return [folder]
+
+
+def roots(paths):
+    """The folders of a task, without those inside another."""
+    return [
+        path
+        for path in paths
+        if not any(path != other and path.is_relative_to(other) for other in paths)
+    ]
+
+
+def base(folders):
+    """What reported file names are relative to. Discs can repeat file names."""
+    return folders[0] if len(folders) == 1 else folders[0].parent
+
+
+def fingerprint(folders, items):
     digest = hashlib.sha256()
-    for path in sorted([item.filepath for item in items] + [folder / "origin.yaml"]):
+    origins = [folder / "origin.yaml" for folder in folders]
+    for path in sorted([item.filepath for item in items] + origins):
         if path.is_file():
             stat = path.stat()
             digest.update(
@@ -130,35 +172,43 @@ def fingerprint(folder, items):
     return digest.hexdigest()
 
 
-def content(folder):
+def content(folders):
     """Hash everything an import would see. Unlike the fingerprint, this can
     authorize one. Links could point anywhere, so they never qualify."""
     digest = hashlib.sha256()
-    for path in sorted(folder.rglob("*")):
-        if path.is_symlink():
-            return None
-        if path.is_file():
-            digest.update(os.fsencode(path.relative_to(folder)) + b"\0")
-            with path.open("rb") as stream:
-                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    for folder in folders:
+        for path in [folder, *sorted(folder.rglob("*"))]:
+            if path.is_symlink():
+                return None
+            if path.is_file():
+                name = path.relative_to(base(folders))
+                digest.update(os.fsencode(name) + b"\0")
+                with path.open("rb") as stream:
+                    digest.update(hashlib.file_digest(stream, "sha256").digest())
     return digest.hexdigest()
 
 
 def reviewable(job, task):
     """The content hash behind the reported evidence, if it can be accepted."""
-    folder = Path(job["source"])
+    folders = [Path(folder) for folder in job["folders"]]
     if not job["whole"]:
         return None
     try:
-        digest = content(folder)
-        unchanged = fingerprint(folder, task.items) == job["fingerprint"]
+        digest = content(folders)
+        unchanged = fingerprint(folders, task.items) == job["fingerprint"]
     except OSError:
         return None
     return digest if unchanged else None
 
 
-def source_data(folder, items):
-    names = {path.name.lower(): path for path in folder.iterdir()}
+def source_data(folders, items):
+    # The first disc wins, should several have a cover.
+    names = {
+        path.name.lower(): path
+        for folder in reversed(folders)
+        for path in folder.iterdir()
+    }
+    origin = next((f for f in folders if (f / "origin.yaml").is_file()), None)
     art = next(
         (
             names[name]
@@ -175,11 +225,14 @@ def source_data(folder, items):
     )
     return dict(
         **metadata(items[0], items),
-        fingerprint=fingerprint(folder, items),
-        origin=(folder / "origin.yaml").is_file(),
+        folders=[str(folder) for folder in folders],
+        # Beets sees a single disc if given only that folder.
+        whole=set(folders) == set(discs(folders[0])),
+        fingerprint=fingerprint(folders, items),
+        origin=bool(origin),
         artwork=cover(art),
         tags=edition(get_most_common_tags(items)),
-        origin_tags=origin_tags(folder),
+        origin_tags=origin and origin_tags(origin),
     )
 
 
@@ -208,21 +261,6 @@ def as_is(folders, items):
 
 def release_id(info):
     return info.album_id if info.data_source == "MusicBrainz" else None
-
-
-def whole(folder, paths):
-    """Whether the source holds all of the album. Beets joins discs in sibling
-    folders and names the first, or sees one disc if given only that folder."""
-    if not all(path.is_relative_to(folder) for path in paths):
-        return False
-    for pattern in MULTIDISC_PATTERNS:
-        if match := pattern.match(folder.name):
-            disc = re.compile(re.escape(match[1]) + r"\d", re.IGNORECASE)
-            return not any(
-                path != folder and path.is_dir() and disc.match(path.name)
-                for path in folder.parent.iterdir()
-            )
-    return True
 
 
 def candidate(match, folder):
@@ -254,11 +292,8 @@ def candidate(match, folder):
 
 
 def source_track(item, folder):
-    # Discs can repeat file names, so keep the path within the source.
-    path = item.filepath
-    inside = path.is_relative_to(folder)
     return {
-        "file": str(path.relative_to(folder)) if inside else path.name,
+        "file": str(item.filepath.relative_to(folder)),
         "title": item.title,
         "length": item.length,
     }
@@ -344,10 +379,9 @@ class InboxPlugin(plugins.BeetsPlugin):
                 job = {"id": uuid4().hex, "source": str(folder), "history": []}
             # Another plugin may already have replaced the tags on task.items.
             items = [Item.from_path(item.path) for item in task.items]
-            job.update(source_data(folder, items))
-            folders = [Path(os.fsdecode(p)) for p in task.paths]
-            job["whole"] = whole(folder, folders)
-            job["as_is"] = as_is(folders, items)
+            paths = [Path(os.fsdecode(path)) for path in task.paths]
+            job.update(source_data(roots(paths), items), as_is=as_is(paths, items))
+            job["covers"] = [str(path) for path in paths]
             self.pending[task] = job
             self.errors.active[task] = False
             emit(job, "matching", None if job["origin"] else "missing_origin")
@@ -358,8 +392,9 @@ class InboxPlugin(plugins.BeetsPlugin):
             return
         job = self.pending[task]
         provider_error = self.errors.active.pop(task, False)
+        folder = base([Path(folder) for folder in job["folders"]])
         job.update(
-            candidates=[candidate(c, Path(job["source"])) for c in task.candidates],
+            candidates=[candidate(c, folder) for c in task.candidates],
             recommendation=task.rec.name if task.rec is not None else None,
             decision=session.decision
             if hasattr(session, "decision")
@@ -460,11 +495,7 @@ def historical(log, root, albums):
             path = Path(name)
             # Beets logs every folder of an album that has several.
             first, *rest = map(Path, name.split("; "))
-            if (
-                rest
-                and not path.exists()
-                and all(p.is_relative_to(first) for p in rest)
-            ):
+            if rest and not path.exists() and all(p.is_absolute() for p in rest):
                 path = first
             if (
                 path.is_absolute()
@@ -488,7 +519,7 @@ def historical(log, root, albums):
                 if p.suffix.lower() in AUDIO and p.is_file() and not p.is_symlink()
             ]
             if items:
-                job.update(source_data(path, items), whole=whole(path, [path]))
+                job.update(source_data([path], items))
                 matches = [
                     a.id
                     for a in albums

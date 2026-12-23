@@ -197,6 +197,13 @@ export function JobDetails({
         <Release id={job.release_id} />
         {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}
+        {accepted && job.retryable && job.whole === false && (
+          <p>
+            {job.folders.length > 1
+              ? 'Beets joined folders that may be different albums. Match again to review the first alone. Import the others from Beets.'
+              : 'Other discs of this album are in separate folders. Match again to review them together.'}
+          </p>
+        )}
         {accepted && job.acceptable && job.as_is && (
           <div className="as-is">
             <AsIs job={job} accepted={accepted} />
@@ -213,7 +220,7 @@ export function JobDetails({
           {job.candidates.map((match, index) => (
             <Match job={job} match={match} accepted={accepted} key={index} />
           ))}
-          {accepted && job.current && job.status === 'needs_review' && !importable && !job.set_aside && (
+          {accepted && job.current && job.status === 'needs_review' && !importable && !job.set_aside && job.whole !== false && (
             <p className="note">
               {job.retryable && !job.acceptable && (job.whole === null || job.reason?.startsWith('source_'))
                 ? 'Match again before choosing a release here.'
@@ -229,10 +236,12 @@ export function JobDetails({
           <ChevronRight size={16} />
         </summary>
         <div className="facts">
-          <p>
-            <Files size={15} />
-            {job.source}
-          </p>
+          {(job.folders.length ? job.folders : [job.source]).map((folder) => (
+            <p key={folder}>
+              <Files size={15} />
+              {folder}
+            </p>
+          ))}
           <dl>
             <dt>Origin file</dt>
             <dd>{job.origin === null ? 'Unknown' : job.origin ? 'Present' : 'Missing'}</dd>

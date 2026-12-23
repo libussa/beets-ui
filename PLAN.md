@@ -140,14 +140,13 @@ including historical skips, for a fresh review that never imports by itself.
 Loading a release by link or ID when the search did not offer it. Repeating
 failed lookups automatically, with growing delays and a limit.
 Importing an album as it is when no release fits, with the same checks.
+Reviewing discs in sibling folders as one album.
 Ignoring a source until its files change, or deferring it for a week. The UI
 stores both, without the worker or any change in Beets.
 
 **Decision** — `beet worker` is a plugin command with a small HTTP API, not a
 command directory. A request made while Beets is down fails at once instead
 of running unexpectedly later. Outcomes return through the report feed.
-
-**Next** — Support albums whose discs are in sibling folders.
 
 - Compare source tags and origin metadata with ranked candidates. Highlight
   track mapping, durations, missing tracks, year, country, label, catalog

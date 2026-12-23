@@ -217,7 +217,7 @@ async def test_accept_forwards_only_typed_same_site_requests(
         )
 
 
-def test_only_whole_current_sources_can_be_retried():
+def test_only_current_sources_can_be_retried():
     def job(key, status="needs_review", reason="weak", **extra):
         return Job(
             id=key, source=key, history=[{"status": status, "reason": reason}], **extra
@@ -226,7 +226,6 @@ def test_only_whole_current_sources_can_be_retried():
     cases = {
         "whole": job("whole", fingerprint="f", whole=True),
         "siblings": job("siblings", fingerprint="f", whole=False),
-        "before_this_field": job("before_this_field", fingerprint="f"),
         "never_matched": job("never_matched", "failed", "command_failed"),
         "gone": job("gone", reason="source_missing"),
         "away": Job(
@@ -254,6 +253,7 @@ def test_only_whole_current_sources_can_be_retried():
     rows = state(cases.values(), None)["jobs"]
     assert {r["id"] for r in rows if r["retryable"]} == {
         "whole",
+        "siblings",
         "never_matched",
         "scheduled",
         "away",
@@ -328,3 +328,17 @@ async def test_decisions_need_no_worker_and_survive_a_restart(
         assert await aside() == {}
     async with app.router.lifespan_context(app):
         assert await aside() == {}
+
+
+def test_an_attempt_covers_every_disc_it_joined():
+    def job(key, source, day, folders):
+        at = f"2026-01-0{day}T00:00:00Z"
+        step = {"status": "needs_review", "reason": "weak", "at": at}
+        return Job(id=key, source=source, covers=folders, history=[step])
+
+    jobs = [
+        job("first", "CD1", 1, ["CD1"]),
+        job("second", "CD2", 2, ["CD2"]),
+        job("joined", "CD1", 3, ["CD1", "CD2"]),
+    ]
+    assert [r["id"] for r in state(jobs, None)["jobs"] if r["current"]] == ["joined"]

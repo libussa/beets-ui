@@ -177,9 +177,15 @@ worker writes the next time to the report as `retry_at`. An import that
 failed is never repeated, to keep its review. The worker cannot see albums
 the UI ignores, so those are retried too and stay hidden.
 
-Discs inside one album folder are treated as one source. Discs in sibling
-folders are not, because the report names only the first. Import those with
-Beets directly.
+Discs of one album are treated as one source, whether inside an album folder
+or beside each other, such as `Album CD1` and `Album CD2`. Beets joins
+sibling folders whose names differ from a digit on. The worker also expects
+short, distinct disc numbers, so that years or sample rates do not count. If the watcher took one
+disc alone, matching it again reviews all of them together. That never happens
+automatically. If Beets already imported one disc as an album of its own, the
+others are refused as duplicates until you remove it. A new, missing or
+changed disc returns the album to review. After an import, each disc is also
+recorded in Beets' incremental history, when that is enabled.
 
 Imported tracks carry the attempt in a `beets_ui_attempt` library attribute,
 never in the files. An import is reported as successful only
