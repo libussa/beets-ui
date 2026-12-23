@@ -227,8 +227,13 @@ recoverable original.
 ### v0.5 — Automate and recover
 
 **Started** — The worker reports downloads that landed while the watcher or
-Beets was stopped, for review and never for import. The watcher stays as it
-is. The rest is open.
+Beets was stopped, for review and never for import. It settles imports that
+died without a result. All albums that were never matched can be matched at
+once. Undoing an import means deleting its album, which keeps the download
+and lets it be matched again. The watcher stays as it is.
+
+Open: pause and resume, reconsidering ignored sources, and a trash. A deleted
+or replaced album cannot be brought back until there is one.
 
 Consider moving watching into the worker only after proving parity with the
 current settle time, origin timeout and locking. Use a single active watcher.

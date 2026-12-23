@@ -112,6 +112,47 @@ export function Retry({ job, requested }: { job: Job; requested: (attempt: strin
   )
 }
 
+const waiting = ['missed', 'provider_failure', 'interrupted', 'historical_skip']
+
+/** Matches every album that was never looked up, or whose lookup failed. */
+export function RetryAll({ jobs }: { jobs: Job[] }) {
+  const [done, setDone] = useState<number>()
+  const [error, setError] = useState('')
+  const found = jobs.filter((job) => job.retryable && waiting.includes(job.reason || ''))
+  async function send() {
+    setError('')
+    let failed = ''
+    for (const [index, job] of found.entries()) {
+      setDone(index)
+      try {
+        await request(job, 'retry')
+      } catch (problem) {
+        failed = (problem as Error).message
+        // The others would meet the same problem.
+        if (failed === errors.worker_unavailable || failed === unknown) break
+      }
+    }
+    setError(failed)
+    setDone(undefined)
+  }
+  if (found.length < 2 && done === undefined && !error) return null
+  return (
+    <div className="retry-all">
+      <span>
+        {error ||
+          (done === undefined
+            ? `${found.length} albums are not matched yet. Matching never imports.`
+            : 'Asking the importer to match them…')}
+      </span>
+      {found.length > 0 && (
+        <button className="action" disabled={done !== undefined} onClick={send}>
+          <RefreshCw size={14} /> {done === undefined ? `Match all ${found.length}` : 'Requesting…'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Decisions stay in this service, so they work without the importer. */
 export function Decide({ job, decided }: { job: Job; decided: () => void }) {
   const [sending, setSending] = useState(false)

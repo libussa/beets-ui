@@ -281,7 +281,10 @@ test('delete an album only after confirming it', async ({ page }) => {
   await page.getByText('Deletions').click()
   await expect(page.locator('.removals')).toContainText('Deleted Cobalt by Tomas Gray')
   await page.getByRole('button', { name: /Cobalt/ }).click()
-  await expect(page.getByRole('complementary')).toContainText('Deleted from the library on')
+  const details = page.getByRole('complementary')
+  await expect(details).toContainText('Deleted from the library on')
+  await details.getByRole('button', { name: 'Match again' }).click()
+  await expect(status).toContainText('Needs review')
 })
 
 test('compare a duplicate, then keep both or replace the old album', async ({ page }) => {
@@ -318,4 +321,31 @@ test('compare a duplicate, then keep both or replace the old album', async ({ pa
   await page.goto('/#activity')
   await page.getByRole('button', { name: /Parallel Lines.*Imported/ }).click({ timeout: 10000 })
   await expect(details).toContainText('Deleted Parallel Lines by North Arcade', { timeout: 10000 })
+})
+
+test('match everything that was never matched, and stop when the worker is down', async ({ page }) => {
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch()
+    const data = await response.json()
+    const open = data.jobs.filter((job: { retryable: boolean; status: string }) => job.retryable && job.status !== 'imported')
+    open.forEach((job: { reason: string }, index: number) => (job.reason = index < 3 ? 'missed' : 'weak'))
+    await route.fulfill({ response, json: data })
+  })
+  const sent: string[] = []
+  let status = 503
+  await page.route('**/retry', (route) => {
+    sent.push(route.request().url())
+    return route.fulfill({ status, json: { attempt: 'x', detail: 'worker_unavailable' } })
+  })
+  await page.goto('/')
+  const bar = page.locator('.retry-all')
+  await bar.getByRole('button', { name: 'Match all 3' }).click()
+  await expect(bar).toContainText('The importer is not running')
+  expect(sent).toHaveLength(1)
+  status = 202
+  await bar.getByRole('button', { name: 'Match all 3' }).click()
+  await expect.poll(() => sent.length).toBe(4)
+  expect(new Set(sent).size).toBe(3)
+  await expect(bar).toContainText('3 albums are not matched yet')
+  await page.screenshot({ path: 'test-results/all.png' })
 })

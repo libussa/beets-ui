@@ -114,6 +114,7 @@ def request(jobs, operation, key, release, existing):
             "whole": True,
             "retries": 0,
             "retry_at": None,
+            "album_id": None,
             "history": [Step(at=datetime.now(UTC), status="queued")],
         }
     )

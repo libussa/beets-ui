@@ -243,6 +243,11 @@ def state(jobs, snapshot, errors=0, demo=False, removals=()):
         key=lambda j: (j.history[-1].at.timestamp() if j.history[-1].at else 0, j.id),
         reverse=True,
     )
+    deletions = {
+        (removal.album_id, removal.history[-1].at)
+        for removal in removals
+        if removal.history[-1].status == "deleted"
+    }
     results = []
     seen = set()
     for job in [*jobs, *(snapshot.skips if snapshot else [])]:
@@ -263,7 +268,14 @@ def state(jobs, snapshot, errors=0, demo=False, removals=()):
                 and latest.status == "duplicate"
                 and bool(job.content),
                 retryable=job.source not in seen
-                and latest.status in ATTENTION
+                and (
+                    latest.status in ATTENTION
+                    # Its album was deleted since. Beets can use the ID again.
+                    or any(
+                        album == job.album_id and at >= latest.at
+                        for album, at in deletions
+                    )
+                )
                 # A logged skip has no time. Its missing source is long gone.
                 and not (latest.reason == "source_missing" and not latest.at),
             )

@@ -136,6 +136,15 @@ def replaced(job):
     return existing if isinstance(existing, dict) else None
 
 
+def sourced(lib, job):
+    """Tracks in the library whose files are still in the download."""
+    return [
+        item
+        for folder in folders(job)
+        for item in lib.items(PathQuery("path", os.fsencode(folder)))
+    ]
+
+
 def reviewed(job, release):
     return next(
         (c for c in job.get("candidates", []) if c["release_id"] == release), None
@@ -287,11 +296,7 @@ def bring(lib, key):
             return
     # Beets treats a source the library already names as a reimport and replaces
     # those rows. An interrupted import leaves such rows, stamped by us.
-    rows = [
-        item
-        for folder in folders(job)
-        for item in lib.items(PathQuery("path", os.fsencode(folder)))
-    ]
+    rows = sourced(lib, job)
     if rows or any(lib.contains(Path(folder)) for folder in folders(job)):
         ours = any(item.get(STAMP) for item in rows)
         emit(
@@ -461,7 +466,10 @@ class Worker:
                 # Every untitled album would look like a duplicate of the first.
                 if operation == "as-is" and not job["as_is"]["title"]:
                     raise Refused("untitled")
-            elif status not in ("needs_review", "failed", "duplicate"):
+            elif status not in ("needs_review", "failed", "duplicate") and not (
+                # The user deleted what it imported, perhaps to choose again.
+                status == "imported" and not added(self.lib, job)
+            ):
                 raise Refused("not_retryable")
             else:
                 # Review all discs together, whichever of them was reported.
@@ -483,6 +491,7 @@ class Worker:
             attempt.pop("retry_at", None)
             attempt.pop("hold", None)
             attempt.pop("removal", None)
+            attempt.pop("album_id", None)
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
@@ -581,6 +590,34 @@ class Worker:
                 pass
         return None
 
+    @contextmanager
+    def idle(self):
+        """Hold the lock, or raise BlockingIOError when an import is running."""
+        with open(self.lock, "rb") as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.deciding:
+                yield
+
+    def close(self):
+        """Settle imports outside the worker that ended without a word. One that
+        someone runs by hand takes no lock, so give it time. It can still report."""
+        with self.idle():
+            for job in attempts():
+                status, at = job["history"][-1]["status"], job["history"][-1]["at"]
+                silent = time.time() - datetime.fromisoformat(at).timestamp()
+                running = status in ("matching", "importing")
+                if "request" in job or not running or silent < self.age:
+                    continue
+                # Left when Beets added the album but did not copy its files.
+                rows = sourced(self.lib, job)
+                if status == "matching":
+                    emit(job, "failed", "interrupted")
+                elif rows:
+                    found = sorted({item.album_id for item in rows if item.album_id})
+                    emit(job, "failed", "partial_import", duplicates=found)
+                else:
+                    emit(job, "failed", "outcome_unknown")
+
     def look(self):
         """Report downloads that neither the watcher nor the user brought in."""
 
@@ -593,25 +630,23 @@ class Worker:
             return
         albums = list(self.lib.albums())
         reports = [missed.describe(albums, *download) for download in found]
-        with open(self.lock, "rb") as file:
-            # An import that is running may have one of these.
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self.deciding:
-                taken = known()
-                for job in filter(None, reports):
-                    if not taken & covers(job):
-                        missed.report(job)
+        with self.idle():  # An import that is running may have one of these.
+            taken = known()
+            for job in filter(None, reports):
+                if not taken & covers(job):
+                    missed.report(job)
 
     def watch(self):
-        """Look at the start, then as often as a download needs to settle."""
+        """Check at the start, then as often as a download needs to settle."""
         while not self.stopping:
             wait = self.age
             try:
+                self.close()
                 self.look()
             except BlockingIOError:
                 wait = min(60, self.age)
             except Exception as error:  # noqa: BLE001
-                log.warning(f"Could not look for downloads ({type(error).__name__})")
+                log.warning(f"Could not check the downloads ({type(error).__name__})")
             time.sleep(wait)
 
     @contextmanager
@@ -822,7 +857,6 @@ class WorkerPlugin(plugins.BeetsPlugin):
             signal.signal(signal.SIGTERM, worker.stop)
             signal.signal(signal.SIGINT, worker.stop)
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            if downloads:
-                threading.Thread(target=worker.watch, daemon=True).start()
+            threading.Thread(target=worker.watch, daemon=True).start()
             worker.work()
             server.shutdown()

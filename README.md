@@ -80,7 +80,11 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
 
 A **missed download** is one that landed while the watcher or Beets was
 stopped. The worker can look for them and put them in the inbox to match and
-review. It never imports them by itself.
+review. It never imports them by itself. **Match all** looks up everything
+that was never matched, one after the other.
+
+To **undo an import**, delete its album, then open the import in **Activity**
+and match it again.
 
 A **duplicate** can be compared with the album in the library: format, bit
 depth, sample rate, size, tracks and edition. Keep the existing album, keep

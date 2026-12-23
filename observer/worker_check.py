@@ -50,7 +50,7 @@ parts = {
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
-    "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again"],
+    "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
 part = sys.argv[1]
@@ -1122,7 +1122,34 @@ def missing():
         assert not jobs(name)
     status, reason, _ = retry(jobs("Alone")[-1]["id"])
     assert (status, reason) == ("needs_review", "weak")
+    status, _, job = accept("Alone")
+    assert status == "imported" and albums() == 3
+
+    # Deleting an import lets the user match its download again.
+    done = job["id"]
+    assert post(done, None) == (409, "not_retryable")
+    assert deleted(delete(job["album_id"])[1])[0] == "deleted"
+    status, _, job = retry(done)
+    assert status == "needs_review" and "album_id" not in job and albums() == 2
     assert accept("Alone")[0] == "imported" and albums() == 3
+
+    # The watcher's import died while matching, and while copying.
+    (config / "copy.yaml").write_text("import: {move: no, copy: yes, delete: no}")
+    releases[ids["Half"]] = release("Half")
+    catalog["search"]["Half"] = [ids["Half"]]
+    save()
+    for name, how in (("Dead", "choice"), ("Half", "copy")):
+        source(name)
+        plan.write_text(how)
+        command = ["beet", "-c", "/config/copy.yaml", "import", "-q"]
+        died = subprocess.run([*command, f"/downloads/{name}"], check=False)
+        assert died.returncode == -signal.SIGKILL
+    assert jobs("Dead")[-1]["history"][-1]["status"] == "matching"
+    status, reason, _ = outcome(jobs("Dead")[-1]["id"])
+    assert (status, reason) == ("failed", "interrupted")
+    status, reason, job = outcome(jobs("Half")[-1]["id"])
+    assert (status, reason) == ("failed", "partial_import") and job["duplicates"]
+    assert retry(jobs("Dead")[-1]["id"])[:2] == ("needs_review", "weak")
     for path in root.iterdir():
         if path.name != "Seen":
             path.unlink() if path.is_symlink() or path.is_file() else shutil.rmtree(

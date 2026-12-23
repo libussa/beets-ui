@@ -237,6 +237,15 @@ reports everything imported or skipped before the observer.
 [missed.py](../observer/missed.py) groups discs like Beets, and leaves out
 links and loose files in the download folder itself.
 
+The same check settles imports outside the worker that ended without a
+result, such as one killed halfway. After `missed_minutes` without news it
+reports a failure, so the album can be matched again or cleaned up. This also
+works without `downloads`. An import you run by hand and leave waiting that
+long is reported too, until it continues.
+
+An import can be matched again once its album is deleted. The UI offers this
+for albums deleted there, for example to choose another release.
+
 ## Keep or replace a duplicate
 
 Importing a reported duplicate needs an answer about the album already in

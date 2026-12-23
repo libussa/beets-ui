@@ -9,7 +9,7 @@ from pydantic_core import to_jsonable_python
 
 from .app import app
 from .proof_feed import convert
-from .state import Decision, Job, Store, holds, state, triage
+from .state import Decision, Job, Removal, Store, holds, state, triage
 
 
 def test_replay_and_restart(tmp_path):
@@ -238,6 +238,25 @@ def test_a_duplicate_needs_a_choice_before_it_can_be_imported():
     # Reports from before the content was recorded need a new match.
     [row] = state([job.model_copy(update={"content": None})], None)["jobs"]
     assert not row["comparable"] and row["retryable"]
+
+
+def test_an_import_can_be_matched_again_once_deleted():
+    def at(day):
+        return f"2026-01-0{day}T00:00:00Z"
+
+    done = {"status": "imported", "at": at(2)}
+    job = Job(id="a", source="a", album_id=7, history=[done])
+    facts = {"id": "delete-1", "size": 1, "folders": []}
+    for album, day, status, expected in (
+        (7, 3, "deleted", True),
+        (7, 3, "failed", False),
+        (7, 1, "deleted", False),  # An earlier album with this ID
+        (8, 3, "deleted", False),
+    ):
+        history = [{"status": status, "at": at(day)}]
+        removal = Removal(**facts, album_id=album, history=history)
+        [row] = state([job], None, removals=[removal])["jobs"]
+        assert row["retryable"] is expected
 
 
 def test_only_current_sources_can_be_retried():
