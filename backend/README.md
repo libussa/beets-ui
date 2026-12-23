@@ -171,7 +171,11 @@ Matching again skips every album, whatever the match, and leaves the library
 and Beets' import history alone.
 
 A failed lookup is repeated after 10 minutes, then 1, 6 and 24 hours, like
-matching again. It never imports, even on a strong match. Set
+matching again. When it was the watcher's own lookup that failed, such a
+repeat imports a strong MusicBrainz match, with the checks of an accepted
+release. A weak match, a duplicate or a strong match from another provider
+waits for review. So does any album the user already had a review of, or
+loaded a release for. The report says which applies as `auto_import`. Set
 `worker.retry_minutes` to other delays, or `[]` to turn this off. Requests
 from the UI go first and start the count again. One failed try holds back
 the others for the first delay, so an outage is not met by every album. The
@@ -181,7 +185,7 @@ failed is never repeated, to keep its review.
 Ignoring an album in the UI holds back its automatic lookups. Deferring it
 holds them until that time. The UI sends this as a private `hold` operation
 and repeats it until the report shows the same `hold`, so a worker that was
-down catches up. A lookup already due can run once before that. The worker
+down catches up. A lookup already due can run once before that, and import. The worker
 does not watch held files. A change shows once Beets reads the folder again.
 
 Discs of one album are treated as one source, whether inside an album folder

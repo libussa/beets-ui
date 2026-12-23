@@ -51,7 +51,9 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   with the worker. It refreshes the review and never imports, even when the
   new match is strong. Use it after a failed lookup, a changed source or an
   old skip. The worker also repeats a failed lookup by itself, up to four
-  times over about a day. The album shows when the next try is due.
+  times over about a day. The album shows when the next try is due. If only
+  the failed lookup kept the watcher from importing it, a strong MusicBrainz
+  match is then imported. A weak match or a duplicate waits for you.
   Discs in folders beside each other are reviewed as one album, even if the
   watcher took them one by one.
 - **Use a release link** loads one MusicBrainz release that the search did not

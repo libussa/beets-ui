@@ -44,7 +44,7 @@ parts = {
         "Remixed",
         "Untitled",
     ],
-    "automatic": ["Back", "Dead", "Held", "Chosen"],
+    "automatic": ["Back", "Dead", "Held", "Chosen", "Sure", "Ready", "Twice", "Asked"],
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Linked"],
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
@@ -235,7 +235,9 @@ if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
 if part == "automatic":
-    catalog["search"] |= {"Back": "error", "Dead": "error", "Held": "error"}
+    down = ("Back", "Dead", "Held", "Sure", "Ready", "Twice")
+    catalog["search"] |= dict.fromkeys(down, "error")
+    releases |= {ids[name]: release(name) for name in ("Sure", "Ready")}
     with (config / "config.yaml").open("a") as settings:
         settings.write("  retry_minutes: [0.05, 0.05, 0.05]\n")
 if part == "as_is":
@@ -260,6 +262,11 @@ if part == "as_is":
         del tags["album"]
         tags.save()
     Path("/downloads/Mixed/3.flac").write_bytes(b"damaged")
+if part == "automatic":  # Another copy of the same album
+    for path in Path("/downloads/Twice").glob("*.flac"):
+        tags = FLAC(path)
+        tags["album"] = "Ready"
+        tags.save()
 if part == "retries":
     shutil.copytree("/downloads/Skipped", "/downloads/Boxed")
     for name in ("Discs", "Boxed"):
@@ -570,11 +577,24 @@ def automatic():
     for bad in ({"until": "2026-01-01T00:00:00"}, {"until": 5}, {}, "x"):
         assert hold(held, bad) == (400, "invalid_request")
     assert hold("x", None) == (409, "unknown_job")
-    catalog["search"]["Back"] = [ids["Back"], spare]
+    catalog["search"] |= {
+        "Back": [ids["Back"], spare],
+        "Sure": [ids["Sure"]],
+        "Ready": [ids["Ready"]],
+        "Twice": [ids["Ready"]],
+        "Asked": "error",
+    }
+    # The first import is killed once its files are in place.
+    (config / "crash").write_text("files")
     # An import the user confirmed keeps its review instead.
     releases[ids["Chosen"]] = "error"
     save()
     assert accept("Chosen")[:2] == ("failed", "provider_failure")
+    # The user already had a review of this one, so it is theirs to accept.
+    assert retry(jobs("Asked")[-1]["id"])[:2] == ("failed", "provider_failure")
+    catalog["search"]["Asked"] = [ids["Asked"]]
+    releases[ids["Asked"]] = release("Asked")
+    save()
 
     deadline = time.monotonic() + 40
     while len(jobs("Dead")) < 4 and time.monotonic() < deadline:
@@ -589,7 +609,18 @@ def automatic():
         assert after["history"][0]["at"] >= before["retry_at"]
     back = jobs("Back")[-1]
     assert back["history"][-1]["status"] == "needs_review" and back["retries"]
-    assert len(back["candidates"]) == 2 and albums() == 0
+    assert len(back["candidates"]) == 2
+    asked = jobs("Asked")[-1]
+    assert asked["retries"] and asked["history"][-1]["reason"] == "strong_match"
+
+    # What the watcher would have imported is imported, but never over an album.
+    sure, *pair = [jobs(name)[-1] for name in ("Sure", "Ready", "Twice")]
+    assert {job["history"][-1]["status"] for job in pair} == {"imported", "duplicate"}
+    imported = [job for job in (sure, *pair) if job.get("album_id")]
+    assert sure in imported and albums() == len(imported) == 2
+    assert {job["history"][-1]["reason"] for job in imported} == {None, "recovered"}
+    assert {job["decision"] for job in imported} == {"automatic"}
+    assert {job["release_id"] for job in imported} == {ids["Sure"], ids["Ready"]}
     assert len(jobs("Chosen")) == 2 and "retry_at" not in jobs("Chosen")[-1]
     assert hold(dead[0]["id"], None) == (409, "superseded")
 

@@ -151,6 +151,8 @@ class Job(Metadata):
     # Automatic lookups in a row so far, and when the worker plans another.
     retries: int = 0
     retry_at: AwareDatetime | None = None
+    # Whether that lookup imports a strong match.
+    auto_import: bool = False
     # Set by the worker when this service asked it not to retry for now.
     hold: Hold | None = None
     decision: str | None = None

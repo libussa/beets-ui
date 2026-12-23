@@ -139,7 +139,8 @@ Accepting a reviewed MusicBrainz release through a private HTTP worker,
 duplicates and imports killed at each stage. Matching a source again,
 including historical skips, for a fresh review that never imports by itself.
 Loading a release by link or ID when the search did not offer it. Repeating
-failed lookups automatically, with growing delays and a limit.
+failed lookups automatically, with growing delays and a limit. These import
+a strong match when the watcher would have.
 Importing an album as it is when no release fits, with the same checks.
 Reviewing discs in sibling folders as one album.
 Ignoring a source until its files change, or deferring it for a week. The UI

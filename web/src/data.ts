@@ -92,6 +92,7 @@ export type Job = Metadata &
     removal: string | null
     retries: number
     retry_at: string | null
+    auto_import: boolean
     history: Step[]
     current: boolean
     acceptable: boolean

@@ -298,6 +298,7 @@ def demo():
         "provider_failure",
         retries=1,
         retry_at=now + timedelta(minutes=24),
+        auto_import=True,
     )
     add(5, 54, "needs_review", "missing_origin")
     add(

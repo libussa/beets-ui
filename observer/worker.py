@@ -195,7 +195,8 @@ class ReviewSession(ImportSession):
         if os.fsdecode(task.paths[0]) != self.job["source"]:
             return Action.SKIP  # Another album in a subdirectory
         if self.operation == "retry":
-            # Even a strong match waits for the user to accept it.
+            # Even a strong match waits for the user, unless the watcher would
+            # have imported it had the provider answered.
             if self.release:
                 # Another provider can mistake the ID for one of its own.
                 loaded = any(release_id(match.info) for match in task.candidates)
@@ -205,6 +206,11 @@ class ReviewSession(ImportSession):
             if task.candidates:
                 strong = task.rec == Recommendation.strong
                 self.reason = "strong_match" if strong else "weak"
+                best = task.candidates[0]
+                unattended = self.job["auto_import"] and self.job["retries"]
+                if strong and unattended and release_id(best.info):
+                    self.decision = "automatic"
+                    return self.take(task, best)
             return Action.SKIP
         # Checked here because a lookup can take long enough for files to change.
         if [str(folder) for folder in self.folders] != self.reviewed or content(
@@ -229,12 +235,15 @@ class ReviewSession(ImportSession):
         for match in task.candidates:
             if release_id(match.info) == self.release:
                 if shown(candidate(match, base(self.folders))) == self.agreed:
-                    # Stored with the album, in the transaction that adds it.
-                    match.info[STAMP] = self.job["id"]
-                    self.imported = task.paths
-                    return match
+                    return self.take(task, match)
                 self.reason = "release_changed"
         return Action.SKIP
+
+    def take(self, task, match):
+        # Stored with the album, in the transaction that adds it.
+        match.info[STAMP] = self.job["id"]
+        self.imported = task.paths
+        return match
 
     def join(self, task):
         """Beets reads one folder at a time. Turn its first task into the whole
@@ -387,8 +396,9 @@ def settle(lib, key):
         started = "receipt" in job or job["history"][-1]["status"] == "importing"
         emit(job, "failed", "outcome_unknown" if started else "interrupted")
         return
-    # Beets adds the album before it copies and tags the files.
-    release = job["request"]["release"]
+    # Beets adds the album before it copies and tags the files. An automatic
+    # import names no release in its request, only the one it chose.
+    release = job["request"]["release"] or job["release_id"]
     items = list(album.items())
     # Without a receipt, the tags show whether writing finished. With one it did,
     # and a plugin such as zero may have left the release out on purpose.
@@ -412,6 +422,16 @@ def lookup_failed(job):
         (reason == "provider_failure" or reason == "interrupted" and job.get("retries"))
         and job.get("request", {}).get("operation", "retry") == "retry"
     )
+
+
+def unattended(job):
+    """Whether only a failed lookup kept the watcher from deciding on this album.
+    Once the user has had a review of it, or asked for a release, they decide."""
+    if not lookup_failed(job):
+        return False
+    if "request" in job:
+        return job.get("auto_import", False) and not job["request"]["release"]
+    return job.get("decision") == "automatic"
 
 
 class Worker:
@@ -485,6 +505,9 @@ class Worker:
                 "duplicates": job["duplicates"] if existing else [],
                 # Automatic ones in a row. A request from the user starts over.
                 "retries": job.get("retries", 0) + 1 if automatic else 0,
+                # Only an automatic one imports, but one from the user that
+                # fails as well must not end that.
+                "auto_import": operation == "retry" and not release and unattended(job),
                 "history": [],
             }
             attempt.pop("receipt", None)
@@ -557,6 +580,7 @@ class Worker:
                 if "retry_at" not in job:
                     failed = datetime.fromisoformat(job["history"][-1]["at"])
                     job["retry_at"] = (failed + self.delays[retries]).isoformat()
+                    job["auto_import"] = unattended(job)
                     publish(job["id"] + ".json", job)
                 due = datetime.fromisoformat(job["retry_at"]).timestamp()
                 if hold := job.get("hold"):

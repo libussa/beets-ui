@@ -206,7 +206,10 @@ export function JobDetails({
           </p>
         )}
         {job.current && job.retry_at && !job.set_aside && (
-          <p>The importer will try again after {timestamp(job.retry_at)}. This never imports.</p>
+          <p>
+            The importer will try again after {timestamp(job.retry_at)}.{' '}
+            {job.auto_import ? 'It imports a strong match. Anything else waits for you.' : 'This never imports.'}
+          </p>
         )}
         {job.current && job.reason === 'provider_failure' && !job.retry_at && job.retries > 0 && !job.set_aside && (
           <p>Automatic retries stopped after {job.retries}.</p>

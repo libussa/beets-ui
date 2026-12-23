@@ -159,6 +159,7 @@ test('review a release from a pasted link', async ({ page }) => {
   await page.getByRole('button', { name: /Tidal Memory/ }).click()
   const details = page.getByRole('complementary')
   await expect(details).toContainText('The importer will try again after')
+  await expect(details).toContainText('It imports a strong match')
   await details.getByRole('button', { name: 'Use a release link' }).click()
   const id = '00000000-0000-0000-0000-00000000002a'
   const input = details.getByRole('textbox', { name: 'MusicBrainz release link' })
