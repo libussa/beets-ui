@@ -571,3 +571,55 @@ test('bring back the ignored albums that a search shows', async ({ page }) => {
   await page.getByRole('button', { name: /^Needs attention/ }).click()
   for (const name of names) await expect(page.getByRole('button', { name }).first()).toBeVisible()
 })
+
+test('choose what this browser is notified about, and open an import from a link', async ({ page }) => {
+  // The browser of the tests has no push service.
+  await page.addInitScript(() => {
+    let current: object | null = null
+    const endpoint = 'https://push.test/browser'
+    const made = { options: {}, unsubscribe: async () => (current = null), toJSON: () => ({ endpoint }) }
+    PushManager.prototype.getSubscription = async () => current as PushSubscription
+    PushManager.prototype.subscribe = async () => (current = made) as unknown as PushSubscription
+    Notification.requestPermission = async () => (localStorage.getItem('blocked') ? 'denied' : 'granted')
+  })
+  const sent: object[] = []
+  await page.route('**/api/push', async (route) => {
+    if (route.request().method() === 'GET') return route.continue()
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: {} })
+  })
+  await page.goto('/')
+  const menu = page.locator('.notify')
+  await menu.locator('summary').click()
+  const review = menu.getByRole('checkbox', { name: 'Imports that need you' })
+  await page.evaluate(() => localStorage.setItem('blocked', '1'))
+  await review.click()
+  await expect(menu.getByRole('alert')).toContainText('This browser blocks notifications')
+  await expect(review).not.toBeChecked()
+  await page.evaluate(() => localStorage.removeItem('blocked'))
+  await review.click()
+  await expect(review).toBeChecked()
+  await menu.getByRole('checkbox', { name: 'Automatic imports' }).click()
+  await expect(menu.getByRole('checkbox', { name: 'Automatic imports' })).toBeChecked()
+  await page.screenshot({ path: 'test-results/notify.png' })
+  const subscription = { endpoint: 'https://push.test/browser' }
+  expect(sent).toEqual([
+    { subscription, topics: ['review'] },
+    { subscription, topics: ['review', 'imported'] },
+  ])
+  // The demo server does not know this browser, as its answer was invented here.
+  const attempt = menu.getByRole('button', { name: 'Send a test' })
+  await attempt.click()
+  await expect(menu.getByRole('alert')).toContainText('no longer registered')
+  await page.route('**/api/push/test', (route) => route.fulfill({ status: 502, json: { detail: 'push_failed' } }))
+  await attempt.click()
+  await expect(menu.getByRole('alert')).toContainText('Does the server have access to the internet?')
+  await page.route('**/api/push/test', (route) => route.fulfill({ json: {} }))
+  await attempt.click()
+  await expect(menu.getByRole('status')).toContainText('Sent.')
+  await expect(menu.getByRole('alert')).toHaveCount(0)
+  const { jobs } = await (await page.request.get('/api/state')).json()
+  const job = jobs.find((j: { title: string }) => j.title === 'Orchard Songs')
+  await page.evaluate((id) => (location.hash = 'inbox/' + id), job.id)
+  await expect(page.getByRole('complementary').getByRole('heading', { name: 'Orchard Songs' }).first()).toBeVisible()
+})

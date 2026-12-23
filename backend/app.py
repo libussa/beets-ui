@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import re
 import sqlite3
@@ -7,6 +8,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PositiveInt
 
 from . import demo
+from .push import Browser, Push
 from .state import (
     ATTENTION,
     Decision,
@@ -29,10 +32,37 @@ from .state import (
 )
 from .worker import Worker
 
+log = logging.getLogger("uvicorn.error")
 DEFER = timedelta(days=7)
 # The plugins are released with this service, under one version.
 PACKAGE = Path(__file__).parent.parent / "worker/pyproject.toml"
 VERSION = tomllib.loads(PACKAGE.read_text())["project"]["version"]
+
+
+async def notify():
+    """Tell the browsers that asked for it what became of new downloads."""
+    while True:
+        now = datetime.now(UTC)
+        rows = triage(app.state.data["jobs"], app.state.decisions, now)
+        try:
+            news = await asyncio.to_thread(app.state.push.news, rows, now)
+            if news:
+                await app.state.push.tell(news, now)
+        except sqlite3.Error as error:
+            log.warning("Could not look for news (%s)", type(error).__name__)
+        await asyncio.sleep(2)
+
+
+@asynccontextmanager
+async def notifying(db, lock):
+    app.state.push = Push(db, lock)
+    task = asyncio.create_task(notify())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 @asynccontextmanager
@@ -50,7 +80,10 @@ async def lifespan(app):
         app.state.importer, app.state.plugins = "held", VERSION
         app.state.watch = {"error": None}
         app.state.art = None
-        yield
+        async with notifying(
+            sqlite3.connect(":memory:", check_same_thread=False), Lock()
+        ):
+            yield
         return
 
     feed = Path(os.getenv("BEETS_UI_FEED", ".bench/feed"))
@@ -120,11 +153,13 @@ async def lifespan(app):
     if app.state.worker:
         tasks += [asyncio.create_task(hold()), asyncio.create_task(ping())]
     try:
-        yield
+        async with notifying(store.db, store.lock):
+            yield
     finally:
         shutdown.set()
         await asyncio.gather(*tasks)
-        store.db.close()
+        with store.lock:  # A thread that was left behind may still read.
+            store.db.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -238,6 +273,34 @@ async def decide(job: JobId, body: Decide):
 async def pause(body: Pause):
     """Make new imports wait, or let them continue. The state follows shortly."""
     return await ask("pause", paused=body.paused)
+
+
+@app.get("/api/push")
+async def push_key():
+    """What a browser needs to accept notifications from this service only."""
+    return {"key": app.state.push.key}
+
+
+@app.post("/api/push", dependencies=[Depends(same_site)])
+async def subscribe(body: Browser):
+    """Choose what one browser hears about. No topic turns it off."""
+    await asyncio.to_thread(app.state.push.subscribe, body)
+    return {}
+
+
+class Endpoint(BaseModel):
+    endpoint: str
+
+
+@app.post("/api/push/test", dependencies=[Depends(same_site)])
+async def test_push(body: Endpoint):
+    """Send a notification to one browser that asked for some."""
+    sent = await app.state.push.test(body.endpoint)
+    if sent is None:
+        raise HTTPException(404, "unknown_browser")
+    if not sent:
+        raise HTTPException(502, "push_failed")
+    return {}
 
 
 @app.get("/api/jobs/{job}/files")

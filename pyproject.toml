@@ -2,7 +2,12 @@
 name = "beets-ui"
 version = "0"  # A release tag names the version of the image.
 requires-python = ">=3.15"
-dependencies = ["fastapi>=0.135", "httpx2>=2.18", "uvicorn>=0.34"]
+dependencies = [
+    "fastapi>=0.135",
+    "httpx2>=2.18",
+    "pywebpush>=2.5",
+    "uvicorn>=0.34",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.11"]

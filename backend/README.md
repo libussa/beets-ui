@@ -30,6 +30,13 @@ only invented in-memory examples. Use a single Uvicorn worker.
   had no such record when it was set aside.
 - `POST /api/pause` takes `{"paused": true}` or `false` with the same header.
   The state shows `paused` once the worker has done so.
+- `GET /api/push` returns the public key that a browser subscribes with.
+  `POST /api/push` takes `{"subscription": …, "topics": […]}` with the same
+  header. The topics are `review`, `missed` and `imported`, and none turns it
+  off. `POST /api/push/test` takes the `{"endpoint": …}` of one of them, and
+  answers 502 when its push service cannot be reached or refuses.
+  What was there before the first start is never told. The database
+  holds the private key and the subscriptions.
 - `GET /api/library` searches the library through the worker. It takes `q`,
   `format`, `sort` (`added`, `artist` or `year`), `offset` and `limit`.
   `GET /api/library/{id}` adds the tracks, folders and size of one album,

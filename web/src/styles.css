@@ -47,18 +47,24 @@ nav a[aria-current] svg { color: var(--accent) }
 nav a[aria-current]::after,.tabs [aria-pressed=true]::after { content: ''; position: absolute; bottom: -1px; inset-inline: 0; height: 2px; background: var(--pink) }
 .icon { width: 34px; height: 34px; color: var(--muted); justify-content: center; border-radius: 7px }
 .icon:hover,.popup button:hover { color: var(--ink); background: var(--raised) }
-.health,.sort { position: relative }
+.health,.notify,.sort { position: relative }
 .health { margin-left:auto }
 .health summary,.sort summary { gap: 9px; font-size: 13px; font-weight: 490; color: var(--muted) }
 .health summary:hover,.sort summary:hover,nav a:hover,.tabs button:hover,summary:hover { color: var(--ink) }
 .health summary i { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb,var(--good) 10%, transparent) }
 .health summary i.warn { background: var(--gold); box-shadow: none }
-.theme { margin-left: 22px; border: 1px solid var(--edge) }
+.theme { margin-left: 8px; border: 1px solid var(--edge) }
 .popup { z-index: 4; position: absolute; top: calc(100% + 9px); right: 0; padding: 5px; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 10px 24px #0003 }
 .popup button { width: 166px; display:flex; align-items:center; justify-content:space-between; padding:9px 12px; font-size:13px; border-radius:6px }
 .health .popup { width: min(350px,90vw); padding: 19px; top: calc(100% + 20px) }
 .health p { font-size: 12px; color: var(--muted); margin-top: 12px }
 .health dl { font-size: 12px }
+.notify { margin-left:14px }
+.notify .popup { width:min(320px,90vw); padding:19px; top:calc(100% + 12px) }
+.notify p { font-size:12px; color:var(--muted); margin:14px 0 0; padding:0; text-align:left }
+.notify label { display:flex; align-items:flex-start; gap:10px; margin-top:14px; font-size:13px; cursor:pointer }
+.notify input { flex:none; width:15px; height:15px; margin:2px 0 0; accent-color:var(--accent) }
+.notify small { display:block; font-size:12px }
 .toolbar { padding: 34px 0 24px; gap: 12px }
 h1 { margin-right: auto; font-size: 31px; letter-spacing: -.048em; font-weight: 660; line-height: 1.25 }
 .search,.sort summary,select { border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); height: 39px; padding: 0 12px; color: var(--muted) }
@@ -253,7 +259,7 @@ p.requested[role=status] { display:block; padding:12px 16px }
 .bulk .action { margin:0; flex-shrink:0 }
 .paused[role=status] { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:20px; padding:12px 16px; text-align:left; color:var(--ink); background:var(--panel); border:1px solid var(--gold); border-radius:12px; font-size:13px }
 .paused .action { margin:0 0 0 auto }
-.health .popup .action { width:auto; justify-content:center; margin-top:14px }
+:is(.health,.notify) .popup .action { width:auto; justify-content:center; margin-top:14px }
 .removals { border-bottom:1px solid var(--line) }
 .removals > summary { padding:13px 23px; gap:9px; font-size:13px; color:var(--muted) }
 .removals .outcome { padding:10px 23px; border-top:1px solid var(--line) }
@@ -282,7 +288,6 @@ dialog .sleeve { padding-right:39px }
   .row[aria-pressed=true] .arrow { color:var(--sub) }
   .row:active { background:var(--raised) }
   nav { gap:20px; margin-left:30px }
-  .theme { margin-left:12px }
 }
 @media (max-width:740px) {
   .wrap { width:92% }
@@ -291,7 +296,8 @@ dialog .sleeve { padding-right:39px }
   .brand img { width:30px }
   nav { order:4; margin:0; width:100%; height:46px; gap:24px }
   nav a { font-size:13px; gap:6px }
-  .health .popup { right:-46px }
+  .health .popup { right:-94px }
+  .notify .popup { right:-46px }
   .toolbar { flex-wrap:wrap; gap:12px 8px; padding:21px 0 16px }
   h1 { width:100%; font-size:26px }
   .search { flex:1; min-width:0; padding:0 9px; gap:6px }

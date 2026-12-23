@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Activity, ChevronDown, Disc3, Inbox, Moon, Sun } from 'lucide-react'
 import { type State, stuck, timestamp, title, useFeed } from './data'
 import { Pause } from './Accept'
+import { Notify } from './Notify'
 
 export const pages = { inbox: 'Inbox', activity: 'Activity', library: 'Library' }
 export type Page = keyof typeof pages
@@ -82,6 +83,7 @@ export function Header({ page, feed }: { page: Page; feed: ReturnType<typeof use
           })}
         </nav>
         <Health {...feed} />
+        <Notify />
         <button
           className="icon theme"
           aria-label={'Use ' + (light ? 'dark' : 'light') + ' theme'}

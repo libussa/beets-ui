@@ -1,13 +1,20 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
+import http_ece
 import httpx2
 import pytest
+import requests
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
+from py_vapid.utils import b64urlencode
 from pydantic_core import to_jsonable_python
 
 from .app import app
+from .push import Push, topic
 from .state import Decision, Job, Removal, Store, holds, state, triage
 from .worker import Worker
 
@@ -551,3 +558,133 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
                 await asyncio.sleep(0.1)
             else:
                 raise AssertionError("The state did not follow")
+
+
+def test_what_to_tell(tmp_path):
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def job(key, status="needs_review", reason="weak", **extra):
+        step = {"status": status, "reason": reason, "at": start}
+        extra |= {"album_id": 1} if status == "imported" else {}
+        return Job(id=key, source=f"/d/{key}", history=[step], **extra)
+
+    def looked(push, jobs, minutes=0, decisions=()):
+        now = start + timedelta(minutes=minutes)
+        rows = triage(state(jobs, None)["jobs"], dict(decisions), now)
+        return {row["id"]: topic(row, now) for row in push.news(rows, now)}
+
+    (tmp_path / "feed").mkdir()
+    store = Store(tmp_path / "db", tmp_path / "feed")
+    push = Push(store.db, store.lock)
+    jobs = [job("old")]
+    assert looked(push, jobs) == {}  # There before anyone asked
+    jobs += [
+        job("weak"),
+        job("twice", "duplicate", "duplicate"),
+        job("lost", reason="missed"),
+        job("alike", reason="possible_match"),
+        job("mine", "imported", decision="manual"),
+        job("auto", "imported", decision="automatic"),
+        job("running", "matching"),
+        job("down", "failed", "provider_failure"),
+        job("again", "failed", "provider_failure", retry_at=start),
+        job("aside", fingerprint="f"),
+    ]
+    aside = {"/d/aside": Decision(choice="ignored", job="aside", fingerprint="f")}
+    assert looked(push, jobs, decisions=aside) == {
+        "weak": "review",
+        "twice": "review",
+        "lost": "missed",
+        "alike": "missed",
+        "auto": "imported",
+    }
+    # The worker plans another lookup at once, or not at all.
+    assert looked(push, jobs, 3, aside) == {"down": "review"}
+    push = Push(store.db, store.lock)
+    assert looked(push, jobs, 3, aside) == {}
+    store.db.close()
+
+
+@pytest.mark.anyio
+async def test_notifications_reach_the_browsers_that_asked(
+    monkeypatch, tmp_path, client
+):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.delenv("BEETS_UI_WORKER", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    private = ec.generate_private_key(ec.SECP256R1())
+    point = private.public_key().public_bytes(
+        Encoding.X962, PublicFormat.UncompressedPoint
+    )
+    keys = {"p256dh": b64urlencode(point), "auth": b64urlencode(b"a" * 16)}
+    sent = []
+
+    def service(_, url, data, headers, **options):
+        plain = http_ece.decrypt(data, private_key=private, auth_secret=b"a" * 16)
+        sent.append((url.rsplit("/", 1)[1], json.loads(plain)))
+        assert headers["authorization"].startswith("vapid t=") and headers["ttl"] != "0"
+        answer = requests.Response()
+        name = url.rsplit("/", 1)[1]
+        answer.status_code = {"gone": 410, "bad": 403}.get(name, 201)
+        return answer
+
+    monkeypatch.setattr("requests.Session.post", service)
+    monkeypatch.setattr("requests.post", partial(service, None))
+
+    async def choose(name, *topics, **headers):
+        where = {"endpoint": f"https://push.test/{name}", "keys": keys}
+        body = {"subscription": where, "topics": topics}
+        return (await client.post("/api/push", json=body, headers=headers)).status_code
+
+    def report(key, status, **extra):
+        step = {"status": status, "at": datetime.now(UTC).isoformat()}
+        job = {"id": key, "source": key, "history": [step], "title": key, **extra}
+        (tmp_path / f"{key}.json").write_text(json.dumps(job))
+
+    async def arrived(count):
+        for _ in range(80):
+            if len(sent) >= count:
+                break
+            await asyncio.sleep(0.1)
+        return sorted(sent, key=str)
+
+    async with app.router.lifespan_context(app):
+        assert len((await client.get("/api/push")).json()["key"]) == 87
+        assert await choose("all", "review") == 403
+        site = {"X-Beets-UI": "1"}
+        assert await choose("all", "review", "imported", **site) == 200
+        assert await choose("gone", "review", **site) == 200
+        assert await choose("off", "review", **site) == 200
+        assert await choose("off", **site) == 200
+        report("a", "needs_review", artist="Artist")
+        review = {
+            "title": "Import needs a review",
+            "body": "Artist — a",
+            "url": "#inbox/a",
+        }
+        assert await arrived(2) == [("all", review), ("gone", review)]
+        sent.clear()
+        for name, status in (("all", 200), ("gone", 404), ("bad", 502)):
+            if name == "bad":
+                assert await choose(name, "missed", **site) == 200
+            body = {"endpoint": f"https://push.test/{name}"}
+            answer = await client.post("/api/push/test", json=body, headers=site)
+            assert answer.status_code == status
+        assert [(name, text.get("always")) for name, text in sent] == [
+            ("all", True),
+            ("bad", True),
+        ]
+        assert await choose("bad", **site) == 200
+        sent.clear()
+        for key in "bcde":
+            report(key, "failed", reason="partial_import")
+        report("f", "imported", album_id=1, decision="automatic")
+        found = await arrived(2)
+        assert [name for name, _ in found] == ["all", "all"]
+        assert {
+            "title": "Imported",
+            "body": "f",
+            "url": "#activity/f",
+        } in [text for _, text in found]
+        assert "4 imports need you" in [text["title"] for _, text in found]
+        assert len(app.state.push.browsers()) == 1

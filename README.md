@@ -160,6 +160,23 @@ What is already there when you turn it on is only reported, never imported by
 itself. If the folder is empty at that time, this applies to the first download
 as well.
 
+### Get notified
+
+The bell in the header turns on notifications for the browser you are using,
+also while the page is closed. Choose any of these:
+
+- **Imports that need you** — no strong match, a possible duplicate, or a
+  failure that is not tried again.
+- **Downloads never imported** — found by the check for missed downloads.
+- **Automatic imports** — each album that went into the library by itself.
+
+**Send a test** shows whether they reach you.
+
+This needs HTTPS, or the UI on `localhost`. On an iPhone or iPad, first add the
+page to the home screen. Notifications go through the push service of the
+browser, such as Google's or Mozilla's, so the UI needs access to the internet.
+They are encrypted, and that service cannot read them.
+
 ## Settings
 
 The UI image takes these variables.
@@ -169,7 +186,7 @@ The UI image takes these variables.
 | `BEETS_UI_WORKER` | none | Address of the worker. Without it, the UI only shows the reports. |
 | `BEETS_UI_WORKER_TOKEN` | none | The token of the worker. |
 | `BEETS_UI_FEED` | `/feed` | Folder with the reports of the `inbox` plugin. |
-| `BEETS_UI_DB` | `/data/ui.sqlite` | History and decisions. Keep `/data` in a volume. |
+| `BEETS_UI_DB` | `/data/ui.sqlite` | History, decisions and who to notify. Keep `/data` in a volume. |
 | `BEETS_UI_DEMO` | `0` | `1` shows invented albums instead. |
 
 The worker reads `BEETS_UI_WORKER_TOKEN` too, and `BEETS_UI_IMPORT_TOKEN` for a

@@ -10,7 +10,7 @@ import './styles.css'
 function pageFromHash(): { page: Page; item?: string } {
   const [page, ...rest] = location.hash.slice(1).split('/')
   const item = rest.join('/')
-  return page === 'activity' || page === 'library' ? { page, item } : { page: 'inbox' }
+  return page === 'activity' || page === 'library' ? { page, item } : { page: 'inbox', item }
 }
 function App() {
   const feed = useFeed()
@@ -27,7 +27,7 @@ function App() {
     }
     const closeMenus = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return
-      document.querySelectorAll<HTMLDetailsElement>('.sort[open],.health[open]').forEach((menu) => {
+      document.querySelectorAll<HTMLDetailsElement>('.sort[open],.health[open],.notify[open]').forEach((menu) => {
         if (event instanceof KeyboardEvent || !menu.contains(event.target as Node)) menu.open = false
       })
     }
