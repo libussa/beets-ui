@@ -51,6 +51,7 @@ parts = {
     "library": ["Good"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
     "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
+    "pause": ["Good", "Later"],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
 part = sys.argv[1]
@@ -240,6 +241,11 @@ if part == "automatic":
     releases |= {ids[name]: release(name) for name in ("Sure", "Ready")}
     with (config / "config.yaml").open("a") as settings:
         settings.write("  retry_minutes: [0.05, 0.05, 0.05]\n")
+if part == "pause":
+    catalog["search"]["Later"] = "error"
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("  retry_minutes: [0.15]\n")
+        settings.write("  downloads: [/downloads]\n  missed_minutes: 0.05\n")
 if part == "as_is":
     catalog["search"] |= {"Unknown": [], "Offline": "error", "Edited": "error"}
     settings = (config / "config.yaml").read_text()
@@ -1188,6 +1194,52 @@ def missing():
             )
 
 
+def pausing():
+    global worker
+
+    def free():
+        with open(config / "lock", "rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+    def becomes(wanted):
+        deadline = time.monotonic() + 10
+        while free() != wanted:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+
+    assert post("x", None, operation="pause", paused="no") == (400, "invalid_request")
+    with open(config / "lock", "rb") as lock:  # An import that is running goes on.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert post("x", None, operation="pause", paused=True) == (202, None)
+        time.sleep(1)
+    becomes(False)
+
+    # Requests still run. Retries, and reports of what waits for the watcher, do not.
+    assert accept("Good")[0] == "imported" and not free()
+    catalog["search"]["Later"] = [ids["Later"], spare]
+    save()
+    source("New")
+    time.sleep(11)  # Past the retry, and the age of a missed download
+    assert len(jobs("Later")) == 1 and not jobs("New") and not free()
+
+    worker.kill()
+    worker.wait()
+    worker = start()
+    becomes(False)
+    assert post("x", None, operation="pause", paused=False) == (202, None)
+    becomes(True)
+    deadline = time.monotonic() + 20
+    while not (len(jobs("Later")) == 2 and jobs("New")):
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    assert outcome(jobs("Later")[-1]["id"])[0] == "needs_review"
+    shutil.rmtree("/downloads/New")
+
+
 def lone(disc, *options):
     """What a watcher reports when it takes one disc at a time."""
     subprocess.run(
@@ -1397,6 +1449,7 @@ worker = start()
     "delete": deletion,
     "replace": replacing,
     "missed": missing,
+    "pause": pausing,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

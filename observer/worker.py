@@ -53,6 +53,7 @@ STAMP = "beets_ui_attempt"  # Item attribute, never written to files
 # What each operation records as the origin of the decision
 DECISIONS = {"accept": "manual", "as-is": "as-is", "retry": None}
 SETTLED = ("needs_review", "duplicate", "failed", "imported")
+PAUSE = FEED / "paused"  # Exists while imports are paused, also across restarts
 
 
 def read(key):
@@ -441,7 +442,9 @@ class Worker:
         self.downloads = downloads
         self.age = age  # Seconds without a change before a download counts
         self.delays = [timedelta(minutes=minutes) for minutes in delays]
-        self.paused = 0  # No automatic retry before this time
+        self.backoff = 0  # No automatic retry before this time
+        self.held = None  # The open lock file, while imports are paused
+        self.resumed = 0
         self.stopping = False
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
@@ -561,8 +564,37 @@ class Worker:
                 publish(key + ".json", {**job, "hold": hold})
         self.queue.put(None)  # Look again at what is due.
 
+    def pause(self, paused):
+        """Make the watcher and automatic retries wait. Requests still run."""
+        with self.deciding:
+            if paused and not PAUSE.exists():
+                publish(PAUSE.name, b"")
+            elif not paused and PAUSE.exists():
+                PAUSE.unlink()
+                self.resumed = time.time()
+        self.queue.put(None)  # Take or release the lock now.
+
+    def keep(self):
+        """Hold the watcher's lock exactly while paused. An import that is running
+        finishes first. Returns whether that is done."""
+        if not PAUSE.exists():
+            if self.held:
+                self.held.close()
+                self.held = None
+        elif not self.held:
+            file = open(self.lock, "rb")  # noqa: SIM115
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                file.close()
+                return False
+            self.held = file
+        return True
+
     def schedule(self):
         """Queue a failed lookup that is due. Returns how long to wait for more."""
+        if PAUSE.exists():
+            return 60
         waiting = []
         jobs = attempts()
         followed = {job["request"]["job"] for job in jobs if "request" in job}
@@ -591,7 +623,7 @@ class Worker:
         if not waiting:
             return 60
         due, key, job = min(waiting)
-        wait = max(due, self.paused) - time.time()
+        wait = max(due, self.backoff) - time.time()
         if wait <= 0:
             release = job.get("request", {}).get("release")
             self.request("retry", key, release, automatic=True)
@@ -601,6 +633,7 @@ class Worker:
         """The next request, or an automatic retry when nothing else waits."""
         while not self.stopping:
             wait = 60
+            kept = self.keep()
             if self.queue.empty():
                 try:
                     with self.deciding:
@@ -608,7 +641,7 @@ class Worker:
                 except (Refused, OSError) as error:
                     log.warning(f"No automatic retry ({type(error).__name__})")
             try:
-                if key := self.queue.get(timeout=wait):
+                if key := self.queue.get(timeout=wait if kept else 0.5):
                     return key
             except queue.Empty:
                 pass
@@ -616,7 +649,10 @@ class Worker:
 
     @contextmanager
     def idle(self):
-        """Hold the lock, or raise BlockingIOError when an import is running."""
+        """Hold the lock, or raise BlockingIOError when an import is running. The
+        watcher still has to take what landed during a pause, so allow it time."""
+        if PAUSE.exists() or time.time() - self.resumed < self.age:
+            raise BlockingIOError
         with open(self.lock, "rb") as file:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with self.deciding:
@@ -676,6 +712,9 @@ class Worker:
     @contextmanager
     def locked(self):
         """Wait for the lock shared with the watcher. Yields None when stopping."""
+        if self.held:
+            yield self.held.fileno()
+            return
         with open(self.lock, "rb") as file:
             while not self.stopping:
                 try:
@@ -723,7 +762,7 @@ class Worker:
             job = read(key)
             if job.get("retries") and lookup_failed(job):
                 # The provider may be down for every album, so do not try them all.
-                self.paused = time.time() + self.delays[0].total_seconds()
+                self.backoff = time.time() + self.delays[0].total_seconds()
 
 
 def handler(worker, token):
@@ -763,7 +802,7 @@ def handler(worker, token):
                 size = int(self.headers.get("Content-Length", 0))
                 operation = self.path.removeprefix("/")
                 if (
-                    operation not in (*DECISIONS, "hold", "delete")
+                    operation not in (*DECISIONS, "hold", "delete", "pause")
                     or not 0 < size < 1024
                 ):
                     raise ValueError
@@ -773,6 +812,10 @@ def handler(worker, token):
                     if type(album) is not int or not isinstance(revision, str):
                         raise TypeError
                     return self.answer(worker.delete, album, revision)
+                if operation == "pause":
+                    if type(body["paused"]) is not bool:
+                        raise TypeError
+                    return self.answer(worker.pause, body["paused"])
                 key, release = body["job"], body.get("release")
                 if operation == "hold" and (hold := body["hold"]) is not None:
                     until = hold["until"]

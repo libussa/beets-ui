@@ -136,6 +136,10 @@ class Decide(BaseModel):
     choice: Literal["ignored", "deferred"] | None
 
 
+class Pause(BaseModel):
+    paused: bool
+
+
 class Delete(BaseModel):
     revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -182,6 +186,18 @@ async def decide(job: JobId, body: Decide):
     )
     await asyncio.to_thread(app.state.decide, row["source"], decision)
     app.state.revision += 1
+    return {}
+
+
+@app.post("/api/pause", status_code=202, dependencies=[Depends(same_site)])
+async def pause(body: Pause):
+    """Make new imports wait, or let them continue. The state follows shortly."""
+    if app.state.data["demo"]:
+        demo_refresh(body.paused)
+    elif not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    else:
+        await call_worker("pause", {"paused": body.paused})
     return {}
 
 
@@ -295,42 +311,44 @@ async def album_art(album: PositiveInt):
     return Response(response.content, media_type=kind, headers=headers)
 
 
+def demo_refresh(paused=None):
+    app.state.data = state(
+        *app.state.demo,
+        demo=True,
+        removals=app.state.removals,
+        paused=app.state.data["paused"] if paused is None else paused,
+    )
+    app.state.revision += 1
+
+
 def demo_delete(album):
-    jobs, snapshot = app.state.demo
+    _, snapshot = app.state.demo
     removal = demo.delete(snapshot.albums, album)
     if not removal:
         raise HTTPException(409, "unknown_album")
     removals = [*app.state.removals, removal]
     app.state.removals = removals
 
-    def refresh():
-        app.state.data = state(jobs, snapshot, demo=True, removals=app.state.removals)
-        app.state.revision += 1
-
     def finish():
         demo.deleted(snapshot.albums, removal)
-        refresh()
+        demo_refresh()
 
-    refresh()
+    demo_refresh()
     asyncio.get_running_loop().call_later(2, finish)
     return removal.id
 
 
 def demo_request(operation, job, release, existing):
-    jobs, snapshot = app.state.demo
-
-    def refresh():
-        app.state.data = state(jobs, snapshot, demo=True, removals=app.state.removals)
-        app.state.revision += 1
+    jobs, _ = app.state.demo
 
     def finish():
         demo.finish(attempt)
         if attempt.album_id and isinstance(existing, Existing):
             attempt.removal = demo_delete(existing.album)
-        refresh()
+        demo_refresh()
 
     attempt = demo.request(jobs, operation, job, release, existing)
-    refresh()
+    demo_refresh()
     asyncio.get_running_loop().call_later(2, finish)
     return attempt.id
 

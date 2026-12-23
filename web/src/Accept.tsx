@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
-import { Clock3, Download, Inbox, Link, RefreshCw, SkipForward } from 'lucide-react'
+import { CirclePause, Clock3, Download, Inbox, Link, Play, RefreshCw, SkipForward } from 'lucide-react'
 import type { Candidate, Choice, Job } from './data'
 
 const errors: Record<string, string> = {
@@ -173,6 +173,32 @@ export function RestoreAll({ jobs }: { jobs: Job[] }) {
       label="Move back all"
       send={(job) => request(job, 'decision', { choice: null })}
     />
+  )
+}
+
+export function Pause({ paused }: { paused: boolean }) {
+  const [sent, setSent] = useState<boolean>()
+  const [error, setError] = useState('')
+  const waiting = sent !== undefined && sent !== paused
+  async function send(menu: HTMLDetailsElement | null) {
+    setSent(!paused)
+    setError('')
+    try {
+      await post('/api/pause', { paused: !paused }, 'No clear answer from the importer. Try again.')
+      if (menu) menu.open = false // It would cover the notice.
+    } catch (problem) {
+      setSent(undefined)
+      setError((problem as Error).message)
+    }
+  }
+  const Icon = paused ? Play : CirclePause
+  return (
+    <>
+      <button className="action" disabled={waiting} onClick={(e) => send(e.currentTarget.closest('details'))}>
+        <Icon size={14} /> {paused ? 'Resume imports' : 'Pause imports'}
+      </button>
+      {error && <p className="problem">{error}</p>}
+    </>
   )
 }
 

@@ -80,6 +80,12 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   is not touched. Logs and other files that Beets does not track stay, and
   are listed with the result. **Activity** keeps a list of deletions.
 
+**Pause imports**, under the header indicator, makes new downloads wait until
+you resume. An import that is running finishes first. What you ask for in the
+UI still runs, automatic retries do not. The pause survives a restart of the
+worker, but holds nothing while the worker is down. An import you start by
+hand under the watcher's lock waits as well.
+
 A **missed download** is one that landed while the watcher or Beets was
 stopped. The worker can look for them and put them in the inbox to match and
 review. It never imports them by itself. **Match all** looks up everything

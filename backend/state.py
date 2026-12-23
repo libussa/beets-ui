@@ -237,7 +237,7 @@ def holds(rows):
             yield row["id"], hold
 
 
-def state(jobs, snapshot, errors=0, demo=False, removals=()):
+def state(jobs, snapshot, errors=0, demo=False, removals=(), paused=False):
     albums = snapshot.albums if snapshot else []
     # Historical skips have no reliable time. They never supersede observed tasks.
     jobs = sorted(
@@ -295,6 +295,7 @@ def state(jobs, snapshot, errors=0, demo=False, removals=()):
             reverse=True,
         ),
         "demo": demo,
+        "paused": paused,
         "health": {
             "last_event": jobs[0].history[-1].at if jobs else None,
             "last_snapshot": snapshot.at if snapshot else None,
@@ -331,6 +332,7 @@ class Store:
         self.lock = Lock()
         self.stamps = {}
         self.errors = None
+        self.paused = False
 
     def decide(self, source, decision):
         with self.lock:
@@ -375,7 +377,9 @@ class Store:
                     "INSERT OR REPLACE INTO reports VALUES(?, ?)", (path.name, body)
                 )
                 changes[path.name] = stamp
-        if changes or errors != self.errors:
+        # The worker keeps this file while it makes the watcher wait.
+        paused = (self.feed / "paused").exists()
+        if changes or errors != self.errors or paused != self.paused:
             jobs = []
             removals = []
             snapshot = None
@@ -388,6 +392,7 @@ class Store:
                     removals.append(Removal.model_validate_json(body))
                 else:
                     jobs.append(Job.model_validate_json(body))
-            self.data = state(jobs, snapshot, errors, removals=removals)
+            self.data = state(jobs, snapshot, errors, removals=removals, paused=paused)
             self.stamps.update(changes)
             self.errors = errors
+            self.paused = paused

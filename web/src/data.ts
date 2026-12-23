@@ -115,6 +115,7 @@ export type Removal = Metadata & {
 export type State = {
   demo: boolean
   actions: boolean
+  paused: boolean
   jobs: Job[]
   albums: Album[]
   removals: Removal[]

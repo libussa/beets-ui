@@ -185,8 +185,14 @@ failed is never repeated, to keep its review.
 Ignoring an album in the UI holds back its automatic lookups. Deferring it
 holds them until that time. The UI sends this as a private `hold` operation
 and repeats it until the report shows the same `hold`, so a worker that was
-down catches up. A lookup already due can run once before that, and import. The worker
-does not watch held files. A change shows once Beets reads the folder again.
+down catches up. A lookup already due can run once before that, and import.
+The worker does not watch held files. A change shows once Beets reads the folder again.
+
+Pausing makes the worker hold the watcher's lock itself, so the watcher needs
+no change and keeps its queue. The worker runs requests under the lock it
+holds. It keeps a `paused` file in the feed, takes the lock again after a
+restart, and reports no missed downloads until `missed_minutes` after
+resuming. When the worker stops, the lock is free and the watcher goes on.
 
 Discs of one album are treated as one source, whether inside an album folder
 or beside each other, such as `Album CD1` and `Album CD2`. Beets joins
@@ -344,6 +350,8 @@ only invented in-memory examples. Use a single Uvicorn worker.
   database. They match file names, sizes and modification times, so touching
   a file also brings an album back. So does a first scan of a source that
   had no such record when it was set aside.
+- `POST /api/pause` takes `{"paused": true}` or `false` with the same header.
+  The state shows `paused` once the worker has done so.
 - `GET /api/library` searches the library through the worker. It takes `q`,
   `format`, `sort` (`added`, `artist` or `year`), `offset` and `limit`.
   `GET /api/library/{id}` adds the tracks, folders and size of one album,

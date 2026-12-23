@@ -509,3 +509,35 @@ def test_an_attempt_covers_every_disc_it_joined():
         job("joined", "CD1", 3, ["CD1", "CD2"]),
     ]
     assert [r["id"] for r in state(jobs, None)["jobs"] if r["current"]] == ["joined"]
+
+
+@pytest.mark.anyio
+async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    monkeypatch.setenv("BEETS_UI_WORKER", "http://worker")
+
+    async def call(operation, body):
+        assert operation == "pause"
+        if body["paused"]:
+            (tmp_path / "paused").touch()
+        else:
+            (tmp_path / "paused").unlink()
+
+    monkeypatch.setattr("backend.app.call_worker", call)
+    async with app.router.lifespan_context(app):
+        assert (
+            await client.post("/api/pause", json={"paused": True})
+        ).status_code == 403
+        for paused in (True, False):
+            headers = {"X-Beets-UI": "1"}
+            answer = await client.post(
+                "/api/pause", json={"paused": paused}, headers=headers
+            )
+            assert answer.status_code == 202
+            for _ in range(40):
+                if (await client.get("/api/state")).json()["paused"] == paused:
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise AssertionError("The state did not follow")

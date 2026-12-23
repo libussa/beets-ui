@@ -351,6 +351,23 @@ test('match everything that was never matched, and stop when the worker is down'
   await page.screenshot({ path: 'test-results/all.png' })
 })
 
+test('pause and resume imports', async ({ page }) => {
+  await page.goto('/')
+  const banner = page.getByRole('status').filter({ hasText: 'Imports are paused' })
+  await expect(banner).toHaveCount(0)
+  await page.route('**/api/pause', (route) => route.fulfill({ status: 503, json: { detail: 'worker_unavailable' } }))
+  await page.locator('.health summary').click()
+  await page.getByRole('button', { name: 'Pause imports' }).click()
+  await expect(page.locator('.health')).toContainText('The importer is not running')
+  await page.unroute('**/api/pause')
+  await page.getByRole('button', { name: 'Pause imports' }).click()
+  await expect(banner).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pause imports' })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/paused.png' })
+  await banner.getByRole('button', { name: 'Resume imports' }).click()
+  await expect(banner).toHaveCount(0)
+})
+
 test('bring back the ignored albums that a search shows', async ({ page }) => {
   await page.goto('/')
   const details = page.getByRole('complementary')

@@ -17,7 +17,7 @@ import { attention, type Job, type State, labels, relative, timestamp, title, us
 import { Art, aside, Badge, description, JobDetails } from './Details'
 import { Removals } from './Delete'
 import { Dialog, Empty } from './Dialog'
-import { RestoreAll, RetryAll } from './Accept'
+import { Pause, RestoreAll, RetryAll } from './Accept'
 import { Library } from './Library'
 import './styles.css'
 
@@ -69,6 +69,7 @@ function Health({ data, connected, failed }: ReturnType<typeof useFeed>) {
         <p>
           The stream tracks updates from the web service. Importer activity is based on the last report.
         </p>
+        {data?.actions && !data.paused && <Pause paused={false} />}
       </div>
     </details>
   )
@@ -355,6 +356,15 @@ function App() {
     <>
       <Header page={page} feed={feed} />
       {feed.failed && <p role="alert">Cannot refresh the import feed. Retrying…</p>}
+      {feed.data?.paused && (
+        <div className="paused wrap" role="status">
+          <span>
+            <strong>Imports are paused.</strong> New downloads wait until you resume. Anything you ask for here
+            still runs.
+          </span>
+          {feed.data.actions && <Pause paused />}
+        </div>
+      )}
       {feed.data ? (
         page === 'library' ? (
           <Library data={feed.data} album={Number(item) || undefined} />
