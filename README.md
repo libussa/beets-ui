@@ -3,7 +3,7 @@
 An import inbox for one Beets library. Beets keeps running separately. The
 web service reads reports, stores history in SQLite and streams updates to
 the browser. It has no access to Docker or your music. With the optional
-worker it can ask Beets to import a release you reviewed. Without it, you
+worker it can ask Beets to import an album you reviewed. Without it, you
 can still set albums aside, which changes nothing in Beets.
 
 ## Run locally
@@ -44,6 +44,9 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   is configured and the reviewed files can be verified. Confirm it, then
   follow the outcome at the top of the page. A changed source or release
   returns to review, and an album already in the library is never replaced.
+- **Import as-is** brings in an album without choosing a release, using the
+  tags on disk. It has the same checks as importing a release, so an album
+  already in the library is refused. Old skips need **Match again** first.
 - **Match again** repeats the search for an album that needs attention, also
   with the worker. It refreshes the review and never imports, even when the
   new match is strong. Use it after a failed lookup, a changed source or an
@@ -65,7 +68,7 @@ The [Beets observer guide](backend/README.md) covers the report directory,
 snapshot command, optional watcher events and tests. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
-an existing Beets installation. The [worker guide](backend/README.md#accept-a-reviewed-release)
+an existing Beets installation. The [worker guide](backend/README.md#import-a-reviewed-album)
 covers the lock, network and token it needs. Other review actions and
 deletion are future work in [PLAN.md](PLAN.md).
 

@@ -97,6 +97,25 @@ test('match an album again and return to its new review', async ({ page }) => {
   await expect(row).toContainText('Just now')
 })
 
+test('import an album without a release, keeping its tags', async ({ page }) => {
+  await page.goto('/')
+  const row = page.getByRole('button', { name: /Feu de nuit/ })
+  await row.click()
+  const details = page.getByRole('complementary')
+  await details.getByRole('button', { name: 'Import as-is' }).click()
+  const confirm = details.getByRole('group', { name: 'Confirm import' })
+  await expect(confirm).toContainText(/Import \d+ files with their current tags, as Feu de nuit by Léo Marin\?/)
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await details.getByRole('button', { name: 'Import as-is' }).click()
+  await confirm.getByRole('button', { name: 'Import' }).click()
+  const status = page.getByRole('status')
+  await expect(status).toContainText('Imported')
+  await expect(row).toHaveCount(0)
+  // Without verified files there is nothing to import.
+  await page.getByRole('button', { name: /Parallel Lines/ }).click()
+  await expect(details.getByRole('button', { name: 'Import as-is' })).toHaveCount(0)
+})
+
 test('ignore and defer albums, then bring one back', async ({ page }) => {
   await page.goto('/')
   const details = page.getByRole('complementary')

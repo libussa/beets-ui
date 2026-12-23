@@ -27,6 +27,18 @@ parts = {
     "crashes": ["KillEarly", "KillCopy", "KillDone"],
     "restarts": ["KillBoth", "Replaced", "Stolen", "Twin", "Waiting"],
     "plugins": ["Converted"],
+    "as_is": [
+        "Plain",
+        "Unknown",
+        "Offline",
+        "Same",
+        "Edited",
+        "Cut",
+        "Late",
+        "Mixed",
+        "Remixed",
+        "Untitled",
+    ],
     "retries": ["Down", "Strong", "Skipped", "Broken", "Discs", "Siblings"],
 }
 part = sys.argv[1]
@@ -72,6 +84,16 @@ class FailingPlugin(MetadataSourcePlugin):
     def candidates(self, *args, **kwargs):
         raise RuntimeError("expired token")
     item_candidates = candidates
+""")
+(config / "plugins/rewrite.py").write_text("""
+from beets.plugins import BeetsPlugin
+class RewritePlugin(BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.register_listener("import_task_start", self.start)
+    def start(self, task):
+        for item in task.items:
+            item.album = "Rewritten " + task.paths[0].decode()
 """)
 (config / "plugins/crash.py").write_text("""
 import os, signal
@@ -122,10 +144,10 @@ def jobs(name):
     return sorted(found, key=lambda j: j["history"][-1]["at"])
 
 
-def post(job, key, token="secret"):
+def post(job, key, token="secret", operation=None):
     # Without a release, match again.
     request = urllib.request.Request(
-        "http://127.0.0.1:8338/" + ("accept" if key else "retry"),
+        "http://127.0.0.1:8338/" + (operation or ("accept" if key else "retry")),
         json.dumps({"job": job, "release": key}).encode(),
         {"Authorization": "Bearer " + token},
     )
@@ -174,9 +196,28 @@ def albums():
 if part == "retries":
     catalog["search"] |= {"Down": "error", "Strong": []}
     releases[ids["Strong"]] = release("Strong")
+if part == "as_is":
+    catalog["search"] |= {"Unknown": [], "Offline": "error", "Edited": "error"}
+    settings = (config / "config.yaml").read_text()
+    (config / "config.yaml").write_text(settings.replace("crash", "crash rewrite"))
 save()
 for name in names:
     source(name)
+if part == "as_is":
+    for path in Path("/downloads/Same").glob("*.flac"):
+        tags = FLAC(path)
+        tags["album"] = "Plain"
+        tags.save()
+    for name in ("Mixed", "Remixed"):
+        for n, artist, album in ((1, "Alice", "Both"), (2, "Bob", "Else")):
+            tags = FLAC(f"/downloads/{name}/{n}.flac")
+            tags.update({"artist": artist, "album": album})
+            tags.save()
+    for path in Path("/downloads/Untitled").glob("*.flac"):
+        tags = FLAC(path)
+        del tags["album"]
+        tags.save()
+    Path("/downloads/Mixed/3.flac").write_bytes(b"damaged")
 if part == "retries":
     shutil.copytree("/downloads/Skipped", "/downloads/Boxed")
     for name in ("Discs", "Siblings", "Boxed"):
@@ -386,6 +427,70 @@ def retry(job):
     return outcome(attempt)
 
 
+def as_is(name):
+    status, attempt = post(jobs(name)[-1]["id"], None, operation="as-is")
+    assert status == 202, attempt
+    return outcome(attempt)
+
+
+def without_a_release():
+    def copies(name):
+        found = {}
+        for path in Path("/music").rglob("*.flac"):
+            if FLAC(path)["album"] == [name]:
+                found[FLAC(path)["title"][0]] = path.read_bytes()
+        return found
+
+    # Another plugin changes the tags in memory. Those on disk are what count.
+    plain = jobs("Plain")[-1]["id"]
+    status, _, job = as_is("Plain")
+    assert status == "imported" and job["decision"] == "as-is"
+    assert job["album_id"] and job["release_id"] is None
+    assert post(plain, None, operation="as-is") == (202, job["id"])
+    assert post(plain, ids["Plain"]) == (409, "already_decided") and albums() == 1
+    original = {
+        title: Path(f"/downloads/Plain/{n}.flac").read_bytes()
+        for n, title in ((1, "Sun"), (2, "Moon"))
+    }
+    assert copies("Plain") == original
+
+    # No candidates, or no provider at all.
+    assert jobs("Unknown")[-1]["history"][-1]["reason"] == "empty_results"
+    assert as_is("Unknown")[0] == "imported"
+    assert jobs("Offline")[-1]["history"][-1]["reason"] == "provider_failure"
+    assert as_is("Offline")[0] == "imported" and albums() == 3
+
+    # The files say Plain, which the library has under a remove policy.
+    before = snapshot(config / "test.db", Path("/music"))
+    status, _, job = as_is("Same")
+    assert status == "duplicate" and job["duplicates"]
+    extra = Path("/downloads/Edited/origin.yaml")
+    extra.write_text("Name: Edited")
+    assert as_is("Edited")[:2] == ("needs_review", "source_changed")
+    extra.unlink()
+    assert snapshot(config / "test.db", Path("/music")) == before
+
+    # Beets stores an artist and title that need not be the most common ones.
+    status, _, job = as_is("Mixed")
+    kept = {"artist": "Various Artists", "title": "Both", "mixed": True, "unread": 1}
+    assert status == "imported" and job["as_is"] == kept
+    [album] = [
+        a for a in snapshot(config / "test.db")[0] if "'Both'" in a and '"albums"' in a
+    ]
+    assert "'Various Artists'" in album
+    assert as_is("Remixed")[0] == "duplicate" and albums() == 4
+    untitled = jobs("Untitled")[-1]["id"]
+    assert post(untitled, None, operation="as-is") == (409, "untitled")
+
+    plan.write_text("copy")
+    status, reason, job = as_is("Cut")
+    assert (status, reason) == ("failed", "partial_import") and job["duplicates"]
+    assert as_is("Cut")[:2] == ("failed", "partial_import")
+    plan.write_text("files")
+    status, reason, job = as_is("Late")
+    assert (status, reason) == ("imported", "recovered") and job["album_id"]
+
+
 def retries():
     down = jobs("Down")[-1]
     assert down["history"][-1]["reason"] == "provider_failure"
@@ -468,6 +573,7 @@ worker = start()
     "restarts": restarts,
     "plugins": with_plugins,
     "retries": retries,
+    "as_is": without_a_release,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

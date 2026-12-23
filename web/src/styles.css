@@ -147,8 +147,8 @@ caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:i
 .action:hover { background:var(--raised) }
 .action.primary { color:var(--accent); border-color:currentColor }
 .action:disabled { opacity:.6; cursor:default }
-.retry,.decide { width:100% }
-.retry .action,.decide .action { margin-top:0 }
+.retry,.decide,.as-is { width:100% }
+.retry .action,.decide .action,.as-is > .action { margin-top:0 }
 .confirm { margin-top:12px; padding:12px; border:1px solid var(--edge); border-radius:9px; line-height:1.5 }
 .confirm strong { font-size:inherit }
 .problem { color:var(--bad); margin-top:6px }

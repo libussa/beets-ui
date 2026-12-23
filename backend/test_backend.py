@@ -197,6 +197,12 @@ async def test_accept_forwards_only_typed_same_site_requests(
         response = await client.post(retry, headers=ours)
         assert response.json() == {"attempt": "again"}
         assert seen[-1][0].startswith("post /retry ") and seen[-1][1] == {"job": "abc"}
+        as_is = url.replace("accept", "as-is")
+        assert (await client.post(as_is)).status_code == 403
+        answers.append((202, {"attempt": "kept"}))
+        response = await client.post(as_is, headers=ours)
+        assert response.json() == {"attempt": "kept"}
+        assert seen[-1][0].startswith("post /as-is ") and seen[-1][1] == {"job": "abc"}
         server.close()
         await server.wait_closed()
         assert await post({"release": release}) == (

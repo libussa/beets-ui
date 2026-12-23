@@ -110,12 +110,12 @@ or exact album artist and title match yields a possible match only. The
 snapshot never imports or retries anything. It copies recognizable JPEG
 and PNG covers up to 8 MiB. Embedded art is not extracted.
 
-## Accept a reviewed release
+## Import a reviewed album
 
 [worker.py](../observer/worker.py) is a second plugin in the observer
-directory. `beet worker` serves two private HTTP operations. One accepts a
-listed MusicBrainz release for a reported attempt, the other matches its
-source again. It needs the `inbox` plugin, and this configuration.
+directory. `beet worker` serves three private HTTP operations. They accept a
+listed MusicBrainz release for a reported attempt, import its files as they
+are, or match its source again. It needs the `inbox` plugin, and this configuration.
 
 ```yaml
 plugins: inbox worker
@@ -135,7 +135,8 @@ worker:
   holds only these two. Never publish the port.
 
 The attempt report is the only record. An attempt can be followed once,
-by an accept or a new match, and a repeated request returns the same answer. Each import runs in its own Beets process under the lock, because
+by an import or a new match, and a repeated request returns the same answer.
+Each import runs in its own Beets process under the lock, because
 some plugins finish their work on exit. Once the release is fetched, the
 worker hashes every file in the source and compares the album fields and
 track mapping with the review. Any difference returns to review. A change
@@ -146,6 +147,13 @@ The import always copies, or reflinks if configured. It ignores `move`,
 downloads stay as they are. Duplicates
 are always skipped, whatever `duplicate_action` says. A source that library
 entries already name is refused, because Beets would replace them.
+
+As-is keeps the tags on disk, read again after the lookup because plugins
+such as originquery replace them in memory. Beets leaves them unwritten, but
+other plugins and `set_fields` still apply. The confirmation and the
+duplicate check use the album Beets would store, which can be Various
+Artists. An album without a title is refused, because every other one would
+count as its duplicate.
 
 The observer records that hash when a task stays for review, which reads the
 whole source once. Reports without it cannot be accepted, such as
@@ -158,8 +166,8 @@ Discs inside one album folder are treated as one source. Discs in sibling
 folders are not, because the report names only the first. Import those with
 Beets directly.
 
-Imported albums and tracks carry the attempt in a `beets_ui_attempt` library
-attribute, never in the files. An import is reported as successful only
+Imported tracks carry the attempt in a `beets_ui_attempt` library attribute,
+never in the files. An import is reported as successful only
 when that album has every matched track, copied and readable. A stop signal
 lets the current import finish. After a crash, the next start also checks
 that the tags were written, and reports an unknown outcome when the evidence
@@ -190,8 +198,8 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `POST /api/jobs/{id}/accept` takes `{"release": UUID}` and requires an
   `X-Beets-UI` header, which other sites cannot send. It returns the new
   attempt, or 404 when no worker is configured.
-- `POST /api/jobs/{id}/retry` takes no body, needs the same header and
-  answers the same way.
+- `POST /api/jobs/{id}/as-is` and `POST /api/jobs/{id}/retry` take no body,
+  need the same header and answer the same way.
 - `POST /api/jobs/{id}/decision` takes `{"choice": "ignored"}`, `"deferred"`
   or `null` to restore, with the same header. It works on the current
   attempt of a source that needs attention, without a worker. The state

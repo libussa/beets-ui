@@ -16,7 +16,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { Accept, Decide, Retry } from './Accept'
+import { Accept, AsIs, Decide, Retry } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
 import { type Album, attention, type Candidate, type Job, labels, summary, timestamp, title } from './data'
 
@@ -169,6 +169,7 @@ export function JobDetails({
   accepted: Accepting
   decided: () => void
 }) {
+  const importable = job.acceptable && job.candidates.some((match) => match.release_id)
   return (
     <>
       <button className="close icon" aria-label="Close details" onClick={close}>
@@ -189,6 +190,11 @@ export function JobDetails({
         <Release id={job.release_id} />
         {job.status === 'needs_review' && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}
+        {accepted && job.acceptable && job.as_is && (
+          <div className="as-is">
+            <AsIs job={job} accepted={accepted} />
+          </div>
+        )}
         {accepted && job.retryable && <Retry job={job} requested={accepted} />}
         {job.current && attention(job) && <Decide job={job} decided={decided} />}
       </section>
@@ -200,9 +206,9 @@ export function JobDetails({
           {job.candidates.map((match, index) => (
             <Match job={job} match={match} accepted={accepted} key={index} />
           ))}
-          {accepted && job.current && job.status === 'needs_review' && !job.acceptable && !job.set_aside && (
+          {accepted && job.current && job.status === 'needs_review' && !importable && !job.set_aside && (
             <p className="note">
-              {job.retryable && (job.whole === null || job.reason?.startsWith('source_'))
+              {job.retryable && !job.acceptable && (job.whole === null || job.reason?.startsWith('source_'))
                 ? 'Match again before choosing a release here.'
                 : 'These releases cannot be imported from here. Use Beets directly.'}
             </p>

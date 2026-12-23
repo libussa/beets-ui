@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Clock3, Download, Inbox, RefreshCw, SkipForward } from 'lucide-react'
 import type { Candidate, Choice, Job } from './data'
 
 const errors: Record<string, string> = {
   already_decided: 'This attempt was already handled. Review the newer one.',
   superseded: 'There is a newer attempt for this album. Review that one.',
-  not_reviewable: 'This attempt can no longer be accepted.',
+  not_reviewable: 'This attempt can no longer be imported.',
   not_retryable: 'This source cannot be matched again from here.',
+  untitled: 'These files have no album title.',
   unknown_job: 'The importer has no record of this attempt.',
   unknown_release: 'This release was not part of the review.',
   worker_unavailable: 'The importer is not running. Nothing was imported.',
@@ -22,7 +23,7 @@ function files(count: number) {
 /** Returns the new attempt if there is one, or throws an explanation for the user. */
 async function request(
   job: Job,
-  operation: 'accept' | 'retry' | 'decision',
+  operation: 'accept' | 'as-is' | 'retry' | 'decision',
   body?: object,
 ): Promise<string> {
   const unclear = operation === 'decision' ? unsaved : unknown
@@ -102,23 +103,56 @@ export function Decide({ job, decided }: { job: Job; decided: () => void }) {
   )
 }
 
-export function Accept({
-  job,
-  match,
+type Importing = { job: Job; accepted: (attempt: string) => void }
+
+export function Accept({ job, match, accepted }: Importing & { match: Candidate }) {
+  return (
+    <Import
+      label="Import this release"
+      send={() => request(job, 'accept', { release: match.release_id })}
+      accepted={accepted}
+    >
+      Import {files(match.mapping.length)} as <strong>{match.title}</strong> by {match.artist}?
+      {match.missing!.length > 0 && ` The release has ${match.missing!.length} more that you do not have.`}
+      {match.extra!.length > 0 && ` ${files(match.extra!.length)} will be left out of the library.`}
+    </Import>
+  )
+}
+
+/** Names the album Beets would store, which can differ from the first track. */
+export function AsIs({ job, accepted }: Importing) {
+  const { artist, title, mixed, unread } = job.as_is!
+  if (!title)
+    return <p>Tag these files with an album title to import them as-is, then match again.</p>
+  return (
+    <Import label="Import as-is" send={() => request(job, 'as-is')} accepted={accepted}>
+      Import {files(job.tracks!)} with their current tags, as <strong>{title}</strong> by{' '}
+      {artist || 'an unknown artist'}? No release will be matched.
+      {mixed && ' The tracks name different albums, but will be kept together.'}
+      {unread > 0 && ` ${files(unread)} could not be read and will be left out.`}
+    </Import>
+  )
+}
+
+function Import({
+  label,
+  send,
   accepted,
+  children,
 }: {
-  job: Job
-  match: Candidate
+  label: string
+  send: () => Promise<string>
   accepted: (attempt: string) => void
+  children: ReactNode
 }) {
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  async function send() {
+  async function submit() {
     setSending(true)
     setError('')
     try {
-      accepted(await request(job, 'accept', { release: match.release_id }))
+      accepted(await send())
     } catch (problem) {
       setError((problem as Error).message)
       setSending(false)
@@ -127,18 +161,14 @@ export function Accept({
   if (!confirming)
     return (
       <button className="action" onClick={() => setConfirming(true)}>
-        <Download size={14} /> Import this release
+        <Download size={14} /> {label}
       </button>
     )
   return (
     <div className="confirm" role="group" aria-label="Confirm import">
-      <p>
-        Import {files(match.mapping.length)} as <strong>{match.title}</strong> by {match.artist}?
-        {match.missing!.length > 0 && ` The release has ${match.missing!.length} more that you do not have.`}
-        {match.extra!.length > 0 && ` ${files(match.extra!.length)} will be left out of the library.`}
-      </p>
+      <p>{children}</p>
       {error && <p className="problem">{error}</p>}
-      <button className="action primary" autoFocus disabled={sending} onClick={send}>
+      <button className="action primary" autoFocus disabled={sending} onClick={submit}>
         {sending ? 'Requesting…' : error ? 'Try again' : 'Import'}
       </button>
       <button className="action" disabled={sending} onClick={() => setConfirming(false)}>

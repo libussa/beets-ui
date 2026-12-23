@@ -111,6 +111,11 @@ async def accept(job: JobId, body: Accept):
     return await request("accept", job, str(body.release))
 
 
+@app.post("/api/jobs/{job}/as-is", status_code=202, dependencies=[Depends(same_site)])
+async def as_is(job: JobId):
+    return await request("as-is", job)
+
+
 @app.post("/api/jobs/{job}/retry", status_code=202, dependencies=[Depends(same_site)])
 async def retry(job: JobId):
     return await request("retry", job)
@@ -138,7 +143,7 @@ async def decide(job: JobId, body: Decide):
 async def request(operation, job, release=None):
     """Forward one typed request. The worker decides whether it is still valid."""
     if app.state.data["demo"]:
-        return {"attempt": demo_request(job, release)}
+        return {"attempt": demo_request(operation, job, release)}
     if not app.state.worker:
         raise HTTPException(404, "actions_disabled")
     try:
@@ -162,7 +167,7 @@ async def request(operation, job, release=None):
     return {"attempt": answer["attempt"]}
 
 
-def demo_request(job, release):
+def demo_request(operation, job, release):
     jobs, snapshot = app.state.demo
 
     def refresh():
@@ -173,7 +178,7 @@ def demo_request(job, release):
         demo.finish(attempt)
         refresh()
 
-    attempt = demo.request(jobs, job, release)
+    attempt = demo.request(jobs, operation, job, release)
     refresh()
     asyncio.get_running_loop().call_later(2, finish)
     return attempt.id

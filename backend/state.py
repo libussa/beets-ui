@@ -103,6 +103,15 @@ class Step(BaseModel):
     reason: str | None = None
 
 
+class AsIs(BaseModel):
+    """The album Beets would store from the tags on disk."""
+
+    artist: str
+    title: str
+    mixed: bool  # Tracks name different albums
+    unread: int  # Audio files Beets could not read
+
+
 class Job(Metadata):
     id: str
     source: str
@@ -111,6 +120,7 @@ class Job(Metadata):
     content: str | None = None
     # Whether the source holds every file of the album. Unknown before matching.
     whole: bool | None = None
+    as_is: AsIs | None = None
     origin: bool | None = None
     tags: Tags | None = None
     origin_tags: Tags | None = None

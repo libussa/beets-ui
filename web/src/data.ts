@@ -67,6 +67,7 @@ export type Job = Metadata &
     acceptable: boolean
     retryable: boolean
     whole: boolean | null
+    as_is: { artist: string; title: string; mixed: boolean; unread: number } | null
     set_aside?: { choice: Choice; until: string | null }
   }
 export type State = {

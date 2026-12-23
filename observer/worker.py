@@ -1,5 +1,5 @@
-"""Private worker for Beets 2.15.0. Imports a release the user has reviewed,
-or matches a source again for another review.
+"""Private worker for Beets 2.15.0. Imports a release the user has reviewed
+or the files as they are, or matches a source again for another review.
 
 `beet worker` serves requests and runs one import at a time. Each import gets
 its own Beets process, because some plugins only finish their work on exit.
@@ -28,11 +28,13 @@ from beets.dbcore.query import PathQuery
 from beets.importer import Action, DuplicateAction, ImportSession
 from beets.importer.state import ImportState
 from beets.library import Item, ReadError
-from beetsplug.inbox import FEED, candidate, content, emit, release_id
+from beetsplug.inbox import FEED, as_is, candidate, content, emit, release_id
 from requests import RequestException
 
 log = logging.getLogger("beets")
-STAMP = "beets_ui_attempt"  # Album and item attribute, never written to files
+STAMP = "beets_ui_attempt"  # Item attribute, never written to files
+# What each operation records as the origin of the decision
+DECISIONS = {"accept": "manual", "as-is": "as-is", "retry": None}
 SETTLED = ("needs_review", "duplicate", "failed", "imported")
 
 
@@ -49,6 +51,12 @@ def attempts():
             except ValueError:
                 log.warning(f"Ignoring unreadable report {path.name}")
     return sorted(jobs, key=lambda job: (job["history"][-1]["at"], job["id"]))
+
+
+def stamped(lib, key):
+    """The album an attempt added. Its tracks carry the stamp from the start."""
+    item = lib.items(f"{STAMP}:{key}").get()
+    return item and item.get_album()
 
 
 def reviewed(job, release):
@@ -85,6 +93,8 @@ class ReviewSession(ImportSession):
     def __init__(self, lib, job):
         super().__init__(lib, None, [os.fsencode(job["source"])])
         self.job = job  # The observer reports to this attempt.
+        self.operation = job["request"]["operation"]
+        self.decision = DECISIONS[self.operation]
         self.release = job["request"]["release"]
         self.agreed = self.release and shown(reviewed(job, self.release))
         self.reason = None
@@ -93,7 +103,7 @@ class ReviewSession(ImportSession):
     def choose_match(self, task):
         if os.fsdecode(task.paths[0]) != self.job["source"]:
             return Action.SKIP  # Another album in a subdirectory
-        if not self.release:
+        if self.operation == "retry":
             # Even a strong match waits for the user to accept it.
             self.reason = "no_match"
             if task.candidates:
@@ -104,6 +114,19 @@ class ReviewSession(ImportSession):
         if content(Path(self.job["source"])) != self.job["content"]:
             self.reason = "source_changed"
             return Action.SKIP
+        if self.operation == "as-is":
+            # Plugins such as originquery replace tags in memory for the lookup.
+            for item in task.items:
+                item.read()
+                item[STAMP] = self.job["id"]
+            # Beets looks for duplicates by the most common tags, but may store others.
+            vars(task).pop("source", None)
+            album = as_is([], task.items)
+            stored = {"artist": album["artist"], "album": album["title"]}
+            task.source = task.source._replace(data={**task.source.data, **stored})
+            self.reason = "as-is"
+            self.imported = task.paths
+            return Action.ASIS
         self.reason = "release_missing"
         for match in task.candidates:
             if release_id(match.info) == self.release:
@@ -127,7 +150,7 @@ def run(lib, key):
     # An album from an earlier attempt may no longer look like this one.
     for earlier in attempts():
         if earlier["source"] == job["source"] and (
-            album := lib.albums(f"{STAMP}:{earlier['id']}").get()
+            album := stamped(lib, earlier["id"])
         ):
             done = earlier["history"][-1]["status"] == "imported"
             outcome = (
@@ -153,8 +176,8 @@ def run(lib, key):
     release = job["request"]["release"]
     incremental = config["import"]["incremental"].get(bool)
     config["threaded"] = False
-    # Otherwise an outage looks like a missing release. When only matching, one
-    # failing provider must not hide what the others found.
+    # Otherwise an outage looks like a missing release. When matching, one failing
+    # provider must not hide what the others found. As-is needs none of them.
     config["raise_on_error"] = bool(release)
     config["import"].set_args(
         {
@@ -209,7 +232,7 @@ def settle(lib, key):
     job = read(key)
     if job["history"][-1]["status"] in SETTLED:
         return
-    album = lib.albums(f"{STAMP}:{key}").get()
+    album = stamped(lib, key)
     if not album:
         # Past the choice, an album could have been added and since replaced.
         started = "receipt" in job or job["history"][-1]["status"] == "importing"
@@ -222,10 +245,10 @@ def settle(lib, key):
     # and a plugin such as zero may have left the release out on purpose.
     writes = config["import"]["write"].get(bool)
     expected = release if writes and "receipt" not in job else None
-    if len(items) == len(reviewed(job, release)["mapping"]) and all(
-        intact(lib, item, expected) for item in items
-    ):
+    count = len(reviewed(job, release)["mapping"]) if release else job["tracks"]
+    if len(items) == count and all(intact(lib, item, expected) for item in items):
         reason = None if "receipt" in job else "recovered"
+        release = release or album.mb_albumid or None
         emit(job, "imported", reason, album_id=album.id, release_id=release)
     else:
         emit(job, "failed", "partial_import", duplicates=[album.id])
@@ -252,13 +275,14 @@ class Worker:
         self.stopping = True
         self.queue.put(None)
 
-    def request(self, key, release=None):
-        """Queue an attempt, once per job. Without a release, only match again."""
+    def request(self, operation, key, release=None):
+        """Queue an attempt, once per job."""
+        request = {"job": key, "operation": operation, "release": release}
         with self.deciding:
             jobs = attempts()
             for job in jobs:
                 if job.get("request", {}).get("job") == key:
-                    if job["request"]["release"] != release:
+                    if job["request"] != request:
                         raise Refused("already_decided")
                     return job["id"]
             job = next((job for job in [*jobs, *skips()] if job["id"] == key), None)
@@ -268,11 +292,14 @@ class Worker:
             if seen and job != seen[-1]:
                 raise Refused("superseded")
             status = job["history"][-1]["status"]
-            if release:
+            if operation != "retry":
                 if status not in ("needs_review", "failed") or not job.get("content"):
                     raise Refused("not_reviewable")
-                if not reviewed(job, release):
+                if release and not reviewed(job, release):
                     raise Refused("unknown_release")
+                # Every untitled album would look like a duplicate of the first.
+                if operation == "as-is" and not job["as_is"]["title"]:
+                    raise Refused("untitled")
             elif status not in ("needs_review", "failed", "duplicate") or not job.get(
                 "whole", "fingerprint" not in job
             ):
@@ -280,8 +307,8 @@ class Worker:
             attempt = {
                 **job,
                 "id": uuid4().hex,
-                "request": {"job": key, "release": release},
-                "decision": "manual" if release else None,
+                "request": request,
+                "decision": DECISIONS[operation],
                 "release_id": release,
                 "duplicates": [],
                 "history": [],
@@ -346,10 +373,11 @@ def handler(worker, token):
                 return self.reply(401, error="unauthorized")
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                if self.path not in ("/accept", "/retry") or not 0 < size < 1024:
+                operation = self.path.removeprefix("/")
+                if operation not in DECISIONS or not 0 < size < 1024:
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
-                accepting = self.path == "/accept"
+                accepting = operation == "accept"
                 key, release = body["job"], body["release"] if accepting else None
                 if not isinstance(key, str) or (
                     accepting and not (isinstance(release, str) and release)
@@ -358,7 +386,7 @@ def handler(worker, token):
             except (ValueError, KeyError, TypeError):
                 return self.reply(400, error="invalid_request")
             try:
-                self.reply(202, attempt=worker.request(key, release))
+                self.reply(202, attempt=worker.request(operation, key, release))
             except Refused as error:
                 self.reply(409, error=str(error))
 
@@ -382,7 +410,7 @@ class WorkerPlugin(plugins.BeetsPlugin):
         self.config.add({"host": "127.0.0.1", "port": 8338, "lock": None})
 
     def commands(self):
-        cmd = ui.Subcommand("worker", help="Import releases accepted in the UI")
+        cmd = ui.Subcommand("worker", help="Run imports requested in the UI")
         cmd.parser.add_option("--run", metavar="ATTEMPT", help="internal")
         cmd.func = self.start
         return [cmd]

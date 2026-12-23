@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from .state import Album, Candidate, Decision, Job, Snapshot, Step, Tags, Track
+from .state import Album, AsIs, Candidate, Decision, Job, Snapshot, Step, Tags, Track
 
 RECORDS = [
     ("Mira Vale", "Soft Geometry"),
@@ -89,13 +89,13 @@ def metadata(i):
     }
 
 
-def request(jobs, key, release):
+def request(jobs, operation, key, release):
     job = next(job for job in jobs if job.id == key)
     attempt = job.model_copy(
         update={
             "id": f"requested-{len(jobs)}",
             "release_id": release,
-            "decision": "manual" if release else None,
+            "decision": {"accept": "manual", "as-is": "as-is"}.get(operation),
             "history": [Step(at=datetime.now(UTC), status="queued")],
         }
     )
@@ -104,7 +104,7 @@ def request(jobs, key, release):
 
 
 def finish(attempt):
-    if not attempt.release_id:
+    if not attempt.decision:
         reason = "weak" if attempt.candidates else "no_match"
         attempt.history.append(
             Step(at=datetime.now(UTC), status="needs_review", reason=reason)
@@ -133,6 +133,10 @@ def demo():
         if status in ("imported", "duplicate"):
             history.append(Step(at=at - timedelta(seconds=13), status="importing"))
         history.append(Step(at=at, status=status, reason=reason))
+        if "content" in extra:
+            extra["as_is"] = AsIs(
+                artist=data["artist"], title=data["title"], mixed=False, unread=0
+            )
         jobs.append(
             Job(
                 id=f"sample-{len(jobs)}",
@@ -225,7 +229,7 @@ def demo():
         duplicates=[487],
         candidates=[match(2, 0.032, ["tracks"])],
     )
-    add(3, 29, "needs_review", "no_match", recommendation="none")
+    add(3, 29, "needs_review", "no_match", recommendation="none", content="demo")
     add(4, 36, "failed", "provider_failure")
     add(5, 54, "needs_review", "missing_origin")
     add(

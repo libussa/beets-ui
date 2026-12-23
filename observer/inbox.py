@@ -13,12 +13,14 @@ from uuid import UUID, uuid4
 
 import yaml
 from beets import plugins, ui
-from beets.importer import DuplicateAction
+from beets.importer import Action, DuplicateAction, ImportTask
 from beets.importer.tasks import MULTIDISC_PATTERNS
 from beets.library import Item
 from beets.util import get_most_common_tags
 
 FEED = Path(os.getenv("BEETS_UI_FEED", "/config/inbox"))
+AUDIO = (".aac", ".aif", ".aiff", ".ape", ".dsf", ".flac", ".m4a", ".mp3")
+AUDIO += (".mpc", ".ogg", ".opus", ".wav", ".wma", ".wv")
 # Only these origin.yaml fields leave the host. The file can hold private links.
 ORIGIN = {
     "artist": ("Artist", "Main artists"),
@@ -145,7 +147,7 @@ def content(folder):
 def reviewable(job, task):
     """The content hash behind the reported evidence, if it can be accepted."""
     folder = Path(job["source"])
-    if not job["whole"] or not any(c["release_id"] for c in job["candidates"]):
+    if not job["whole"]:
         return None
     try:
         digest = content(folder)
@@ -179,6 +181,29 @@ def source_data(folder, items):
         tags=edition(get_most_common_tags(items)),
         origin_tags=origin_tags(folder),
     )
+
+
+def as_is(folders, items):
+    """The album Beets stores when it keeps these tags. It takes the title from the
+    first track and works out the artist from all of them."""
+    task = ImportTask(None, None, [Item.from_path(item.path) for item in items])
+    task.set_choice(Action.ASIS)
+    task.align_album_level_fields()
+    first = task.items[0]
+    read = {item.filepath for item in items}
+    return {
+        "artist": first.albumartist,
+        "title": first.album,
+        "mixed": len({item.album for item in items}) > 1,
+        # Beets leaves these out and only logs it.
+        "unread": sum(
+            path.suffix.lower() in AUDIO
+            and not path.name.startswith(".")
+            and path not in read
+            for folder in folders
+            for path in folder.iterdir()
+        ),
+    }
 
 
 def release_id(info):
@@ -320,7 +345,9 @@ class InboxPlugin(plugins.BeetsPlugin):
             # Another plugin may already have replaced the tags on task.items.
             items = [Item.from_path(item.path) for item in task.items]
             job.update(source_data(folder, items))
-            job["whole"] = whole(folder, [Path(os.fsdecode(p)) for p in task.paths])
+            folders = [Path(os.fsdecode(p)) for p in task.paths]
+            job["whole"] = whole(folder, folders)
+            job["as_is"] = as_is(folders, items)
             self.pending[task] = job
             self.errors.active[task] = False
             emit(job, "matching", None if job["origin"] else "missing_origin")
@@ -334,8 +361,8 @@ class InboxPlugin(plugins.BeetsPlugin):
         job.update(
             candidates=[candidate(c, Path(job["source"])) for c in task.candidates],
             recommendation=task.rec.name if task.rec is not None else None,
-            decision="manual"
-            if getattr(session, "release", None)
+            decision=session.decision
+            if hasattr(session, "decision")
             else "automatic"
             if session.config["quiet"]
             else None,
@@ -343,10 +370,11 @@ class InboxPlugin(plugins.BeetsPlugin):
         )
         if task.skip:
             job["content"] = reviewable(job, task)
-            if provider_error and not task.candidates:
+            reason = getattr(session, "reason", None) or "skipped"
+            changed = reason == "source_changed"
+            if provider_error and not task.candidates and not changed:
                 emit(job, "failed", "provider_failure")
                 return
-            reason = getattr(session, "reason", None) or "skipped"
             if session.config["quiet"] and reason == "skipped":
                 reason = "weak" if task.candidates else "empty_results"
             emit(job, "needs_review", reason)
@@ -457,10 +485,7 @@ def historical(log, root, albums):
             items = [
                 Item.from_path(os.fsencode(p))
                 for p in sorted(path.iterdir())
-                if p.suffix.lower()
-                in (".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav")
-                and p.is_file()
-                and not p.is_symlink()
+                if p.suffix.lower() in AUDIO and p.is_file() and not p.is_symlink()
             ]
             if items:
                 job.update(source_data(path, items), whole=whole(path, [path]))
