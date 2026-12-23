@@ -13,7 +13,7 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { attention, type Job, type State, labels, relative, timestamp, title, useFeed } from './data'
+import { attention, type Job, type State, labels, relative, stuck, timestamp, title, useFeed } from './data'
 import { Art, aside, Badge, description, JobDetails } from './Details'
 import { Removals } from './Delete'
 import { Dialog, Empty } from './Dialog'
@@ -320,6 +320,51 @@ function Browser({ data, page, item }: { data: State; page: Page; item?: string 
     </main>
   )
 }
+/** What keeps imports from running, or from being held back as asked. */
+function Notices({ data }: { data: State }) {
+  const { paused, importer } = data
+  const down = importer === 'down'
+  return (
+    <>
+      {(paused || down) && (
+        <div className="paused wrap" role="status">
+          <span>
+            {down ? (
+              <>
+                <strong>The importer is not answering.</strong>{' '}
+                {paused
+                  ? 'Your pause does not hold new downloads back until it returns.'
+                  : 'What you ask for here cannot run until it returns.'}
+              </>
+            ) : importer === 'free' ? (
+              <>
+                <strong>Pausing imports…</strong> An import that is running finishes first, and another may still
+                start.
+              </>
+            ) : (
+              <>
+                <strong>Imports are paused.</strong> New downloads wait until you resume. Anything you ask for here
+                still runs.
+              </>
+            )}
+          </span>
+          {data.actions && paused && !down && <Pause paused />}
+        </div>
+      )}
+      {stuck(data.jobs).map((job) => (
+        <div className="paused wrap" role="status" key={job.id}>
+          <span>
+            <strong>An import may be stuck.</strong> {title(job)} last reported on {timestamp(job.updated)}. Other
+            imports may wait for it. Check Beets and its log, as nothing is stopped automatically.
+          </span>
+          <a className="action" href={'#activity/' + job.id}>
+            Show it
+          </a>
+        </div>
+      ))}
+    </>
+  )
+}
 function App() {
   const feed = useFeed()
   const [{ page, item }, setPage] = useState(pageFromHash)
@@ -357,15 +402,7 @@ function App() {
     <>
       <Header page={page} feed={feed} />
       {feed.failed && <p role="alert">Cannot refresh the import feed. Retrying…</p>}
-      {feed.data?.paused && (
-        <div className="paused wrap" role="status">
-          <span>
-            <strong>Imports are paused.</strong> New downloads wait until you resume. Anything you ask for here
-            still runs.
-          </span>
-          {feed.data.actions && <Pause paused />}
-        </div>
-      )}
+      {feed.data && <Notices data={feed.data} />}
       {feed.data ? (
         page === 'library' ? (
           <Library

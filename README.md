@@ -105,8 +105,12 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
 **Pause imports**, under the header indicator, makes new downloads wait until
 you resume. An import that is running finishes first. What you ask for in the
 UI still runs, automatic retries do not. The pause survives a restart of the
-worker, but holds nothing while the worker is down. An import you start by
+worker, but holds nothing while the worker is down. The notice says when a
+pause does not hold yet or any more. An import you start by
 hand under the watcher's lock waits as well.
+
+An import that has not reported for 30 minutes shows a **notice**, since others
+may wait for it. Nothing is stopped automatically.
 
 A **missed download** is one that landed while the watcher or Beets was
 stopped. The worker can look for them and put them in the inbox to match and

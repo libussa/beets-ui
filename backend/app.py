@@ -44,6 +44,7 @@ async def lifespan(app):
         app.state.data = state(*app.state.demo, demo=True)
         app.state.decide = partial(remember, app.state.decisions)
         app.state.revision = 1
+        app.state.importer = "held"
         app.state.art = None
         app.state.worker = None
         yield
@@ -95,12 +96,29 @@ async def lifespan(app):
             except TimeoutError:
                 pass
 
+    async def ping():
+        # The feed only says that a pause was asked for, not that it holds.
+        while not shutdown.is_set():
+            try:
+                held = (await reach_worker("GET", "pause")).json()["held"]
+                importer = "held" if held else "free"
+            except (HTTPException, ValueError, KeyError):
+                importer = "down"
+            if importer != app.state.importer:
+                app.state.importer = importer
+                app.state.revision += 1
+            try:
+                await asyncio.wait_for(shutdown.wait(), timeout=2)
+            except TimeoutError:
+                pass
+
     store.poll()
     app.state.data = store.data
     app.state.revision = 1
+    app.state.importer = None  # Not known yet, or no worker
     tasks = [asyncio.create_task(refresh())]
     if app.state.worker:
-        tasks.append(asyncio.create_task(hold()))
+        tasks += [asyncio.create_task(hold()), asyncio.create_task(ping())]
     try:
         yield
     finally:
@@ -119,6 +137,7 @@ async def read_state():
         **data,
         "jobs": triage(data["jobs"], app.state.decisions, datetime.now(UTC)),
         "actions": data["demo"] or bool(app.state.worker),
+        "importer": app.state.importer,
     }
 
 

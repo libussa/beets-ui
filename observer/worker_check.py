@@ -1583,9 +1583,12 @@ def pausing():
     assert post("x", None, operation="pause", paused="no") == (400, "invalid_request")
     with open(config / "lock", "rb") as lock:  # An import that is running goes on.
         fcntl.flock(lock, fcntl.LOCK_EX)
+        assert get("pause")[1] == {"held": False}
         assert post("x", None, operation="pause", paused=True) == (202, None)
         time.sleep(1)
+        assert get("pause")[1] == {"held": False}
     becomes(False)
+    assert get("pause")[1] == {"held": True}
 
     # Requests still run. Retries, and reports of what waits for the watcher, do not.
     assert accept("Good")[0] == "imported" and not free()

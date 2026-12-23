@@ -165,6 +165,11 @@ async def test_accept_forwards_only_typed_same_site_requests(
 
     async def worker(reader, writer):
         head = (await reader.readuntil(b"\r\n\r\n")).decode().lower()
+        if head.startswith("get /pause "):  # Asked for all the time
+            writer.write(b'HTTP/1.0 200 X\r\n\r\n{"held": false}')
+            await writer.drain()
+            writer.close()
+            return
         size = int(head.split("content-length: ")[1].split("\r\n")[0])
         seen.append((head, json.loads(await reader.readexactly(size))))
         status, body = answers.pop(0)
@@ -535,8 +540,24 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
         else:
             (tmp_path / "paused").unlink()
 
+    answers = [{"held": False}, {"held": True}]
+
+    async def reach(method, path, **options):
+        assert (method, path) == ("GET", "pause")
+        if not answers:
+            raise HTTPException(503, "worker_unavailable")
+        return httpx.Response(200, json=answers.pop(0))
+
     monkeypatch.setattr("backend.app.call_worker", call)
+    monkeypatch.setattr("backend.app.reach_worker", reach)
     async with app.router.lifespan_context(app):
+        seen = []
+        while "down" not in seen:
+            importer = (await client.get("/api/state")).json()["importer"]
+            if importer and importer not in seen:
+                seen.append(importer)
+            await asyncio.sleep(0.1)
+        assert seen == ["free", "held", "down"]
         assert (
             await client.post("/api/pause", json={"paused": True})
         ).status_code == 403

@@ -122,6 +122,8 @@ export type State = {
   demo: boolean
   actions: boolean
   paused: boolean
+  // Whether it holds the watcher back. Null when that is not known
+  importer: 'held' | 'free' | 'down' | null
   jobs: Job[]
   albums: Album[]
   removals: Removal[]
@@ -185,6 +187,16 @@ export function timestamp(iso: string | null) {
   return iso
     ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
     : 'Unknown'
+}
+const LONG = 30 * 60 * 1000
+/** Imports that have not reported for so long that they may never end. */
+export function stuck(jobs: Job[]) {
+  return jobs.filter(
+    (job) =>
+      job.current &&
+      (job.status === 'matching' || job.status === 'importing') &&
+      Date.now() - Date.parse(job.updated || '') > LONG,
+  )
 }
 export function attention(job: Job) {
   return ['needs_review', 'duplicate', 'failed'].includes(job.status)

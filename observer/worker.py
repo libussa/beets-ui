@@ -965,6 +965,8 @@ def handler(worker, token):
                     answer = repair.read(int(url.path.removeprefix("/repairs/")))
                 elif url.path.startswith("/refresh/"):
                     answer = refresh.read(int(url.path.removeprefix("/refresh/")))
+                elif url.path == "/pause":
+                    answer = {"held": bool(worker.held)}
                 elif url.path == "/scan":
                     answer = worker.scan.read()
                 else:

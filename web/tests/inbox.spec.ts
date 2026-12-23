@@ -434,6 +434,26 @@ test('match everything that was never matched, and stop when the worker is down'
   await page.screenshot({ path: 'test-results/all.png' })
 })
 
+test('say when a pause does not hold, and when an import may be stuck', async ({ page }) => {
+  let importer = 'free'
+  await page.route('**/api/state', async (route) => {
+    const state = await (await route.fetch()).json()
+    const job = state.jobs.find((job: { status: string }) => job.status === 'importing')
+    if (importer === 'down') job.updated = new Date(Date.now() - 31 * 60000).toISOString()
+    await route.fulfill({ json: { ...state, paused: true, importer } })
+  })
+  await page.goto('/')
+  await expect(page.getByText('Pausing imports…')).toBeVisible()
+  await expect(page.getByText('An import may be stuck.')).toHaveCount(0)
+  importer = 'down'
+  await page.reload()
+  await expect(page.getByText('Your pause does not hold new downloads back')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resume imports' })).toHaveCount(0)
+  await expect(page.getByText('An import may be stuck.')).toBeVisible()
+  await page.getByRole('link', { name: 'Show it' }).click()
+  await expect(page.getByRole('complementary')).toBeVisible()
+})
+
 test('pause and resume imports', async ({ page }) => {
   await page.goto('/')
   const banner = page.getByRole('status').filter({ hasText: 'Imports are paused' })

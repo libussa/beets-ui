@@ -199,8 +199,9 @@ no change and keeps its queue. The worker runs requests under the lock it
 holds. It keeps a `paused` file in the feed, takes the lock again after a
 restart, and reports no missed downloads until `missed_minutes` after
 resuming. It checks for a free lock twice a second, so a watcher needs a gap
-between two imports, such as its settle time. Until then the state already
-says paused. When the worker stops, the lock is free and the watcher goes on.
+between two imports, such as its settle time. When the worker stops, the lock
+is free and the watcher goes on. `GET /pause` says whether the worker holds
+the lock, so the UI can tell a pause that holds from one that does not yet.
 
 Discs of one album are treated as one source, whether inside an album folder
 or beside each other, such as `Album CD1` and `Album CD2`. Beets joins
@@ -409,6 +410,8 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `GET /api/state` returns the latest snapshot and retained attempts. The
   most recent observation per source path is current. Earlier attempts stay
   in Activity. An undated historical skip never supersedes an observed task.
+  `paused` is what the user asked for. `importer` is `held` when the worker
+  holds the watcher back, `free` when it does not and `down` without an answer.
 - `GET /api/events` sends a revision on connection and on change. Fetch
   state again on each message. The server polls the feed every two seconds.
 - `POST /api/jobs/{id}/accept` takes `{"release": UUID}` and requires an
