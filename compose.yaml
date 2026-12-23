@@ -1,5 +1,6 @@
 services:
   ui:
+    image: ghcr.io/libussa/beets-ui
     build: .
     ports:
       - "127.0.0.1:${BEETS_UI_PORT:-8000}:8000"

@@ -1,0 +1,34 @@
+# Major versions come on their own, as they may need changes here.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      web: { patterns: ["*"], update-types: [minor, patch] }
+
+  # The base images, and the Beets image that the worker is checked with. A new
+  # Beets fails the checks until worker/pyproject.toml accepts it.
+  - package-ecosystem: docker
+    directories: [/, /worker/checks]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      images:
+        patterns: ["*"]
+        exclude-patterns: ["*linuxserver/beets"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }

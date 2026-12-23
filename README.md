@@ -17,7 +17,7 @@ database.
 BEETS_UI_DEMO=1 docker compose up --build
 ```
 
-To view your own reports, follow the [observer guide](backend/README.md)
+To view your own reports, follow the [worker guide](worker/README.md)
 and start the UI with the report directory at `.bench/feed` or set
 `BEETS_UI_FEED` to its path. A new installation starts empty.
 
@@ -29,6 +29,14 @@ Compose binds to loopback. Set `BEETS_UI_PORT` to change the host port.
 The normal service mounts `BEETS_UI_FEED` read-only and stores history in the
 project's `state` volume. Use a separate Compose project and feed per library.
 The service has no login. Keep it private behind Traefik and oauth2-proxy.
+
+## Install
+
+Each release has an image, `ghcr.io/libussa/beets-ui`, and a package with the
+plugins for Beets, [beets-ui-worker](worker/README.md). Use the same version of
+both. The image tag `latest` is the last release and `edge` the main branch.
+The [Compose file](compose.yaml) shows the settings of the image. It listens on
+port 8000 and runs as user 1000.
 
 ## Inspect imports
 
@@ -125,11 +133,11 @@ depth, sample rate, size, tracks and edition. Keep the existing album, keep
 both, replace the old one, or defer. Replacing deletes the old album from
 disk only after the new files are checked.
 
-The [Beets observer guide](backend/README.md) covers the report directory,
-snapshot command, optional watcher events and tests. The passive observer
+The [worker guide](worker/README.md) covers the report directory,
+snapshot command and optional watcher events. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
-an existing Beets installation. The [worker guide](backend/README.md#import-a-reviewed-album)
+an existing Beets installation. The [worker guide](worker/README.md#import-a-reviewed-album)
 covers the lock, network and token it needs. What comes
 next is in [PLAN.md](PLAN.md).
 
@@ -160,14 +168,22 @@ npm --prefix web --cache "$HOME/.cache/npm" run dev
 Run the backend tests with disposable SQLite databases.
 
 ```bash
-mkdir -p .bench/pytest && TMPDIR="$PWD/.bench/pytest" uv run --locked python -m pytest -q
+uv run --locked pytest -q
 ```
 
-Run the offline observer and worker checks against Beets 2.15.0. They
-include changed sources and imports killed at each stage.
+Build the worker package and check it offline in the Beets image named in
+[its Dockerfile](worker/checks/Dockerfile). The checks include changed sources
+and imports killed at each stage. Name parts to run only those, and set `JOBS`
+to run fewer at once.
 
 ```bash
 worker/checks/check.sh
+```
+
+Each part prints its folder. The reports of `inbox` make a feed to look at.
+
+```bash
+BEETS_UI_FEED=.bench/checks.XXXXXX/config/inbox BEETS_UI_DB=.bench/checks.XXXXXX/ui.sqlite uv run --locked uvicorn backend.app:app
 ```
 
 With the frontend built, install the Playwright browser if it is missing.
@@ -181,4 +197,18 @@ Run desktop and mobile checks. Playwright starts an isolated demo on port
 
 ```bash
 uv run --locked npm --prefix web --cache "$HOME/.cache/npm" test
+```
+
+## Release
+
+Every push to `main` is checked and published as `edge`. For a release, set the
+version of the worker package and commit it. Then push a tag with the same
+version, which publishes the image and the package.
+
+```bash
+uv version --project worker --bump minor
+```
+
+```bash
+git tag v0.9.0
 ```
