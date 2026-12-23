@@ -1,6 +1,6 @@
 [project]
 name = "beets-ui-worker"
-version = "0.9.0"
+version = "0.10.0"
 description = "Beets plugins that report imports to beets UI, and run the ones you review there"
 readme = "README.md"
 license = "MIT"
