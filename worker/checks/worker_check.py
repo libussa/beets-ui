@@ -712,8 +712,12 @@ def automatic():
     assert jobs("Asked")[-1]["retries"] and albums() == 2
 
     # A crash uses up that try, not the rest. The next waits for the UI first.
+    # The round under way ends before, or it could start one of its own.
+    deadline = time.monotonic() + 40
+    while jobs("Dead")[-1]["retries"] != 3 and time.monotonic() < deadline:
+        time.sleep(0.2)
     outcome(jobs("Dead")[-1]["id"])
-    retry(jobs("Dead")[-1]["id"])
+    assert retry(jobs("Dead")[-1]["id"])[2]["retries"] == 0
     (config / "crash").write_text("start both")
     assert worker.wait(30)
     worker = start()
