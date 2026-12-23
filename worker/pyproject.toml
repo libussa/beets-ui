@@ -3,6 +3,8 @@ name = "beets-ui-worker"
 version = "0.9.0"
 description = "Beets plugins that report imports to beets UI, and run the ones you review there"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "libussa" }]
 requires-python = ">=3.12"
 keywords = ["beets", "music", "import"]
