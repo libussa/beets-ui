@@ -1,6 +1,6 @@
 # Contributing
 
-[PLAN.md](PLAN.md) says how it is built and what comes next. The
+The [README](README.md#how-it-works) shows how the parts fit together. The
 [backend](backend/README.md) and the [worker](worker/README.md) describe their
 APIs.
 
