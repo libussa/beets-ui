@@ -40,6 +40,8 @@ class OfflinePlugin(plugins.BeetsPlugin):
         data = self.catalog["releases"].get(key)
         if not data:
             return None
+        if data == "error":
+            raise ConnectionError("controlled provider outage")
         if "media" in data:
             return self.mb.album_info(data)
         return AlbumInfo(
@@ -47,6 +49,7 @@ class OfflinePlugin(plugins.BeetsPlugin):
             data_source="MusicBrainz",
             artist=data["artist"],
             album=data["album"],
+            year=data.get("year"),
             tracks=[TrackInfo(**t) for t in data["tracks"]],
         )
 

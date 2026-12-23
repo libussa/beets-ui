@@ -1,0 +1,362 @@
+"""Private worker for Beets 2.15.0. Imports a release the user has reviewed.
+
+`beet worker` serves requests and runs one import at a time. Each import gets
+its own Beets process, because some plugins only finish their work on exit.
+Reports in the feed are the only state, so a restart can settle old attempts.
+"""
+
+import fcntl
+import hmac
+import json
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from uuid import uuid4
+
+from beets import config, logging, plugins, ui
+from beets.dbcore.query import PathQuery
+from beets.importer import Action, DuplicateAction, ImportSession
+from beets.importer.state import ImportState
+from beets.library import Item, ReadError
+from beetsplug.inbox import FEED, candidate, content, emit, release_id
+from requests import RequestException
+
+log = logging.getLogger("beets")
+STAMP = "beets_ui_attempt"  # Album and item attribute, never written to files
+SETTLED = ("needs_review", "duplicate", "failed", "imported")
+
+
+def read(key):
+    return json.loads((FEED / f"{key}.json").read_bytes())
+
+
+def attempts():
+    jobs = []
+    for path in FEED.glob("*.json"):
+        if re.fullmatch("[0-9a-f]{32}", path.stem):
+            try:
+                jobs.append(read(path.stem))
+            except ValueError:
+                log.warning(f"Ignoring unreadable report {path.name}")
+    return sorted(jobs, key=lambda job: (job["history"][-1]["at"], job["id"]))
+
+
+def reviewed(job, release):
+    return next((c for c in job["candidates"] if c["release_id"] == release), None)
+
+
+def shown(match):
+    """What the user agreed to. Scores depend on configuration, not on this."""
+
+    def tracks(kind):
+        return sorted(
+            (
+                {key: value for key, value in track.items() if key != "penalties"}
+                for track in match[kind]
+            ),
+            key=lambda track: (track.get("index") or 0, track.get("file") or ""),
+        )
+
+    lists = {kind: tracks(kind) for kind in ("mapping", "missing", "extra")}
+    return {**match, **lists, "distance": None, "penalties": None}
+
+
+class AcceptSession(ImportSession):
+    def __init__(self, lib, job):
+        super().__init__(lib, None, [os.fsencode(job["source"])])
+        self.job = job  # The observer reports to this attempt.
+        self.release = job["accepts"]["release"]
+        self.agreed = shown(reviewed(job, self.release))
+        self.reason = None
+
+    def choose_match(self, task):
+        if os.fsdecode(task.paths[0]) != self.job["source"]:
+            return Action.SKIP  # Another album in a subdirectory
+        # Checked here because a lookup can take long enough for files to change.
+        if content(Path(self.job["source"])) != self.job["content"]:
+            self.reason = "source_changed"
+            return Action.SKIP
+        self.reason = "release_missing"
+        for match in task.candidates:
+            if release_id(match.info) == self.release:
+                if shown(candidate(match)) == self.agreed:
+                    # Stored with the album, in the transaction that adds it.
+                    match.info[STAMP] = self.job["id"]
+                    return match
+                self.reason = "release_changed"
+        return Action.SKIP
+
+    def get_duplicate_action(self, task, found_duplicates):
+        return DuplicateAction.SKIP  # Whatever the configured policy
+
+
+def run(lib, key):
+    """Import one queued attempt. Runs in its own process, holding the lock."""
+    fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    job = read(key)
+    folder = Path(job["source"])
+    # Beets treats a source the library already names as a reimport and replaces
+    # those rows. An interrupted import leaves such rows, stamped by us.
+    rows = list(lib.items(PathQuery("path", os.fsencode(folder))))
+    if rows or lib.contains(folder):
+        ours = any(item.get(STAMP) for item in rows)
+        emit(
+            job,
+            "failed",
+            "partial_import" if ours else "source_in_library",
+            duplicates=sorted({item.album_id for item in rows if item.album_id}),
+        )
+        return
+    incremental = config["import"]["incremental"].get(bool)
+    config["threaded"] = False
+    config["raise_on_error"] = True  # Otherwise an outage looks like no release.
+    config["import"].set_args(
+        {
+            "autotag": True,
+            # Never touch the download. A configured reflink still applies.
+            "copy": True,
+            "delete": False,
+            "group_albums": False,
+            "hardlink": False,
+            # The watcher may have recorded its skip as done.
+            "incremental": False,
+            "link": False,
+            "move": False,
+            "pretend": False,
+            "quiet": True,
+            "resume": False,
+            "search_ids": [job["accepts"]["release"]],
+            "singletons": False,
+            "timid": False,
+        }
+    )
+    # This plugin deletes the download itself, whatever the import settings say.
+    config["convert"]["delete_originals"] = False
+    session = AcceptSession(lib, job)
+    try:
+        session.run()
+    except (RequestException, ConnectionError):
+        if session.reason:
+            raise  # After the choice, so the library may have changed.
+        emit(job, "failed", "provider_failure")
+        return
+    if not session.reason:
+        emit(job, "needs_review", "no_task", content=None)
+    if incremental and "receipt" in job:
+        ImportState().history_add(session.paths)
+    plugins.send("import", lib=lib, paths=session.paths)
+
+
+def intact(lib, item, release=None):
+    """Whether Beets finished copying this item, and tagging it with a release."""
+    if not lib.contains(item.filepath) or not item.filepath.is_file():
+        return False
+    try:
+        tagged = Item.from_path(item.path).mb_albumid
+    except ReadError:
+        return False
+    return not release or tagged == release
+
+
+def settle(lib, key):
+    """Decide what an attempt did from the library, not from how it ended."""
+    job = read(key)
+    if job["history"][-1]["status"] in SETTLED:
+        return
+    album = lib.albums(f"{STAMP}:{key}").get()
+    if not album:
+        # Past the choice, an album could have been added and since replaced.
+        started = "receipt" in job or job["history"][-1]["status"] == "importing"
+        emit(job, "failed", "outcome_unknown" if started else "interrupted")
+        return
+    # Beets adds the album before it copies and tags the files.
+    release = job["accepts"]["release"]
+    items = list(album.items())
+    # Without a receipt, the tags show whether writing finished. With one it did,
+    # and a plugin such as zero may have left the release out on purpose.
+    writes = config["import"]["write"].get(bool)
+    expected = release if writes and "receipt" not in job else None
+    if len(items) == len(reviewed(job, release)["mapping"]) and all(
+        intact(lib, item, expected) for item in items
+    ):
+        reason = None if "receipt" in job else "recovered"
+        emit(job, "imported", reason, album_id=album.id, release_id=release)
+    else:
+        emit(job, "failed", "partial_import", duplicates=[album.id])
+
+
+class Refused(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, lib, lock):
+        self.lib = lib
+        self.lock = lock
+        self.stopping = False
+        self.queue = queue.Queue()
+        self.deciding = threading.Lock()
+        self.interrupted = [
+            job["id"]
+            for job in attempts()
+            if "accepts" in job and job["history"][-1]["status"] not in SETTLED
+        ]
+
+    def stop(self, *_):
+        self.stopping = True
+        self.queue.put(None)
+
+    def accept(self, key, release):
+        """Queue an attempt, once per reviewed job. The report is the record."""
+        with self.deciding:
+            jobs = attempts()
+            for job in jobs:
+                if job.get("accepts", {}).get("job") == key:
+                    if job["accepts"]["release"] != release:
+                        raise Refused("already_decided")
+                    return job["id"]
+            job = next((job for job in jobs if job["id"] == key), None)
+            if not job:
+                raise Refused("unknown_job")
+            if job != [j for j in jobs if j["source"] == job["source"]][-1]:
+                raise Refused("superseded")
+            if job["history"][-1]["status"] not in (
+                "needs_review",
+                "failed",
+            ) or not job.get("content"):
+                raise Refused("not_reviewable")
+            if not reviewed(job, release):
+                raise Refused("unknown_release")
+            attempt = {
+                **job,
+                "id": uuid4().hex,
+                "accepts": {"job": key, "release": release},
+                "decision": "manual",
+                "release_id": release,
+                "duplicates": [],
+                "history": [],
+            }
+            attempt.pop("receipt", None)
+            emit(attempt, "queued")
+            self.queue.put(attempt["id"])
+            return attempt["id"]
+
+    @contextmanager
+    def locked(self):
+        """Wait for the lock shared with the watcher. Yields None when stopping."""
+        with open(self.lock, "rb") as file:
+            while not self.stopping:
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    time.sleep(0.5)
+                else:
+                    yield file.fileno()
+                    return
+            yield None
+
+    def settle(self, key):
+        """One attempt must never stop the worker from serving the others."""
+        try:
+            settle(self.lib, key)
+        except Exception as error:  # noqa: BLE001
+            log.error(f"Could not settle {key} ({type(error).__name__})")
+            emit(read(key), "failed", "outcome_unknown")
+
+    def work(self):
+        for key in self.interrupted:
+            with self.locked() as fd:
+                if fd is not None:
+                    self.settle(key)
+        # Repeat global options, so the import uses this library.
+        command = [sys.executable, *sys.argv[: sys.argv.index("worker")], "worker"]
+        while (key := self.queue.get()) and not self.stopping:
+            with self.locked() as fd:
+                if fd is None:
+                    return
+                # The child inherits the lock and keeps it if this process dies.
+                # Its own session keeps a stop signal from cutting an import short.
+                subprocess.run(
+                    [*command, "--run", key],
+                    env={**os.environ, "BEETS_UI_LOCK_FD": str(fd)},
+                    pass_fds=[fd],
+                    start_new_session=True,
+                    check=False,
+                )
+                self.settle(key)
+
+
+def handler(worker, token):
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def do_POST(self):
+            given = self.headers.get("Authorization", "")
+            if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+                return self.reply(401, error="unauthorized")
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if self.path != "/accept" or not 0 < size < 1024:
+                    raise ValueError
+                body = json.loads(self.rfile.read(size))
+                key, release = body["job"], body["release"]
+                if not isinstance(key, str) or not isinstance(release, str):
+                    raise TypeError
+            except (ValueError, KeyError, TypeError):
+                return self.reply(400, error="invalid_request")
+            try:
+                self.reply(202, attempt=worker.accept(key, release))
+            except Refused as error:
+                self.reply(409, error=str(error))
+
+        def reply(self, status, **body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+class WorkerPlugin(plugins.BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.config.add({"host": "127.0.0.1", "port": 8338, "lock": None})
+
+    def commands(self):
+        cmd = ui.Subcommand("worker", help="Import releases accepted in the UI")
+        cmd.parser.add_option("--run", metavar="ATTEMPT", help="internal")
+        cmd.func = self.start
+        return [cmd]
+
+    def start(self, lib, opts, args):
+        if opts.run:
+            return run(lib, opts.run)
+        token = os.getenv("BEETS_UI_WORKER_TOKEN")
+        if not token:
+            raise ui.UserError("Set BEETS_UI_WORKER_TOKEN")
+        # A mistyped path must not become a private lock that excludes nobody.
+        lock = self.config["lock"].get() and self.config["lock"].as_filename()
+        if not lock or not os.path.isfile(lock):
+            raise ui.UserError("Set worker.lock to the watcher's existing lock file")
+        worker = Worker(lib, lock)
+        address = (self.config["host"].as_str(), self.config["port"].get(int))
+        with ThreadingHTTPServer(address, handler(worker, token)) as server:
+            signal.signal(signal.SIGTERM, worker.stop)
+            signal.signal(signal.SIGINT, worker.stop)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            worker.work()
+            server.shutdown()

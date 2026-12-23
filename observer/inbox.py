@@ -33,9 +33,14 @@ def publish(name, data):
     path = FEED / name
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix("." + uuid4().hex)
-    temp.write_bytes(
-        data if isinstance(data, bytes) else json.dumps(data, allow_nan=False).encode()
-    )
+    with temp.open("wb") as file:
+        file.write(
+            data
+            if isinstance(data, bytes)
+            else json.dumps(data, allow_nan=False).encode()
+        )
+        file.flush()
+        os.fsync(file.fileno())  # The worker relies on these surviving a crash.
     temp.replace(path)
 
 
@@ -109,7 +114,7 @@ def origin_tags(folder):
     return tags
 
 
-def source_data(folder, items):
+def fingerprint(folder, items):
     digest = hashlib.sha256()
     for path in sorted([item.filepath for item in items] + [folder / "origin.yaml"]):
         if path.is_file():
@@ -118,6 +123,37 @@ def source_data(folder, items):
                 os.fsencode(path.name)
                 + f":{stat.st_size}:{stat.st_mtime_ns}\0".encode()
             )
+    return digest.hexdigest()
+
+
+def content(folder):
+    """Hash everything an import would see. Unlike the fingerprint, this can
+    authorize one. Links could point anywhere, so they never qualify."""
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            return None
+        if path.is_file():
+            digest.update(os.fsencode(path.relative_to(folder)) + b"\0")
+            with path.open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
+def reviewable(job, task):
+    """The content hash behind the reported evidence, if it can be accepted."""
+    folder = Path(job["source"])
+    if len(task.paths) > 1 or not any(c["release_id"] for c in job["candidates"]):
+        return None
+    try:
+        digest = content(folder)
+        unchanged = fingerprint(folder, task.items) == job["fingerprint"]
+    except OSError:
+        return None
+    return digest if unchanged else None
+
+
+def source_data(folder, items):
     names = {path.name.lower(): path for path in folder.iterdir()}
     art = next(
         (
@@ -135,7 +171,7 @@ def source_data(folder, items):
     )
     return dict(
         **metadata(items[0], items),
-        fingerprint=digest.hexdigest(),
+        fingerprint=fingerprint(folder, items),
         origin=(folder / "origin.yaml").is_file(),
         artwork=cover(art),
         tags=edition(get_most_common_tags(items)),
@@ -186,6 +222,7 @@ def release_track(track):
         "index": track.index,  # Across all discs
         "medium": track.medium,
         "medium_index": track.medium_index,
+        "recording": track.track_id,
     }
 
 
@@ -246,7 +283,10 @@ class InboxPlugin(plugins.BeetsPlugin):
     def start(self, session, task):
         if task.is_album and task.items:
             folder = Path(os.fsdecode(task.paths[0]))
-            job = watch_job() if os.getenv("BEETS_UI_ATTEMPT") else None
+            accepting = getattr(session, "job", None)
+            if accepting and accepting["source"] != str(folder):
+                return
+            job = accepting or (watch_job() if os.getenv("BEETS_UI_ATTEMPT") else None)
             if (
                 not job
                 or job["source"] != str(folder)
@@ -269,15 +309,20 @@ class InboxPlugin(plugins.BeetsPlugin):
         job.update(
             candidates=[candidate(c) for c in task.candidates],
             recommendation=task.rec.name if task.rec is not None else None,
-            decision="automatic" if session.config["quiet"] else None,
+            decision="manual"
+            if hasattr(session, "job")
+            else "automatic"
+            if session.config["quiet"]
+            else None,
             release_id=release_id(task.match.info) if task.match else None,
         )
         if task.skip:
+            job["content"] = reviewable(job, task)
             if provider_error and not task.candidates:
                 emit(job, "failed", "provider_failure")
                 return
-            reason = "skipped"
-            if session.config["quiet"]:
+            reason = getattr(session, "reason", None) or "skipped"
+            if session.config["quiet"] and reason == "skipped":
                 reason = "weak" if task.candidates else "empty_results"
             emit(job, "needs_review", reason)
         else:
@@ -289,6 +334,11 @@ class InboxPlugin(plugins.BeetsPlugin):
             # The event has no task parameter. Beets passes the task's album object.
             if getattr(task, "album", None) is album:
                 del self.pending[task]
+                if "accepts" in job:
+                    # The worker checks the files before calling this imported.
+                    job["receipt"] = album.id
+                    publish(job["id"] + ".json", job)
+                    break
                 emit(
                     job,
                     "imported",

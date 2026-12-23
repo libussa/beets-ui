@@ -1,0 +1,359 @@
+"""Worker check inside the isolated proof image, using synthetic data only."""
+
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from uuid import UUID
+
+from beets.library import Item
+from bench import file_hashes, snapshot
+from mutagen.flac import FLAC
+from synthetic import release, source
+
+config = Path("/config")
+feed = config / "inbox"
+assert not any(config.iterdir())
+parts = {
+    "requests": ["Good", "Duplicate"],
+    "changes": ["Changed", "Gone", "Altered", "Outage", "Swap", "Drop", "Truncate"],
+    "crashes": ["KillEarly", "KillCopy", "KillDone"],
+    "restarts": ["KillBoth", "Replaced", "Stolen", "Twin", "Waiting"],
+    "plugins": ["Converted"],
+}
+part = sys.argv[1]
+names = parts[part]
+ids = {name: str(UUID(int=n)) for n, name in enumerate(names, 1)}
+spare = str(UUID(int=99))
+# Hostile settings. Only the worker's own session protects the library and
+# downloads, and the watcher's skips are recorded as done.
+(config / "config.yaml").write_text("""
+pluginpath: [/proof,/observer,/config/plugins]
+plugins: musicbrainz offline crash inbox worker
+library: /config/test.db
+directory: /music
+threaded: no
+import:
+  move: yes
+  delete: yes
+  incremental: yes
+  duplicate_action: remove
+worker:
+  lock: /config/lock
+""")
+if part == "plugins":
+    # One deletes originals on its own. The other keeps the release out of tags.
+    settings = (
+        (config / "config.yaml")
+        .read_text()
+        .replace("crash inbox", "crash convert zero inbox")
+    )
+    (config / "config.yaml").write_text(
+        settings
+        + "convert: {auto: yes, delete_originals: yes, format: mp3}\n"
+        + "zero: {fields: mb_albumid}\n"
+    )
+(config / "lock").touch()
+(config / "plugins").mkdir()
+(config / "plugins/crash.py").write_text("""
+import os, signal
+from pathlib import Path
+from beets.plugins import BeetsPlugin
+class Crash(BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.register_listener("import_task_start", lambda task: self.at("start", task))
+        self.register_listener("item_copied", lambda item: self.at("copy"))
+        self.register_listener("import_task_choice", lambda task: self.at("choice", task))
+        self.register_listener("import_task_files", lambda task: self.at("files", task))
+    def at(self, stage, task=None):
+        plan = Path("/config/crash")
+        if plan.exists() and plan.read_text().split()[0] == stage:
+            words = plan.read_text().split()
+            plan.unlink()
+            if "swap" in words:
+                return task.items[0].filepath.write_bytes(task.items[1].filepath.read_bytes())
+            if "drop" in words:
+                return task.items[0].filepath.unlink()
+            if "truncate" in words:
+                task.items[0].filepath.write_bytes(b"fLaC")
+            if "both" in words:
+                os.kill(os.getppid(), signal.SIGKILL)
+            os.kill(os.getpid(), signal.SIGKILL)
+""")
+# Tags say one thing and the release another, so nothing imports unattended.
+releases = {ids[name]: release(name[::-1] + " Unrelated") for name in names}
+if part == "requests":
+    releases[ids["Duplicate"]] = release("dooG Unrelated")
+releases[spare] = release("Spare")
+catalog = {
+    "search": {name: [ids[name], spare] for name in names},
+    "releases": releases,
+}
+
+
+def save():
+    (config / "catalog.json").write_text(json.dumps(catalog))
+
+
+def jobs(name):
+    found = [
+        json.loads(p.read_bytes()) for p in feed.glob("*.json") if p.stat().st_size
+    ]
+    found = [j for j in found if Path(j["source"]).name == name]
+    return sorted(found, key=lambda j: j["history"][-1]["at"])
+
+
+def post(job, key, token="secret"):
+    request = urllib.request.Request(
+        "http://127.0.0.1:8338/accept",
+        json.dumps({"job": job, "release": key}).encode(),
+        {"Authorization": "Bearer " + token},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.load(response)["attempt"]
+    except urllib.error.HTTPError as error:
+        return error.code, json.load(error)["error"]
+
+
+def outcome(attempt):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        job = json.loads((feed / f"{attempt}.json").read_bytes())
+        last = job["history"][-1]
+        if last["status"] in ("needs_review", "duplicate", "failed", "imported"):
+            return last["status"], last["reason"], job
+        time.sleep(0.1)
+    raise AssertionError("No outcome")
+
+
+def accept(name):
+    status, attempt = post(jobs(name)[-1]["id"], ids[name])
+    assert status == 202, attempt
+    return outcome(attempt)
+
+
+def start():
+    process = subprocess.Popen(
+        ["beet", "worker"], env={**os.environ, "BEETS_UI_WORKER_TOKEN": "secret"}
+    )
+    for _ in range(100):
+        try:
+            post("x", "x")
+            return process
+        except urllib.error.URLError:
+            time.sleep(0.1)
+    raise AssertionError("Worker did not start")
+
+
+def albums():
+    rows, _ = snapshot(config / "test.db")
+    return sum(row.startswith('INSERT INTO "albums"') for row in rows)
+
+
+save()
+for name in names:
+    source(name)
+downloads = file_hashes(Path("/downloads"))
+subprocess.run(
+    ["beet", "import", "-q", *[f"/downloads/{n}" for n in names]], check=True
+)
+assert all(jobs(n)[-1]["content"] for n in names) and albums() == 0
+
+# No lock file or no token: refuse to start.
+assert subprocess.run(["beet", "worker"], check=False).returncode
+(config / "lock").unlink()
+assert subprocess.run(
+    ["beet", "worker"], env={**os.environ, "BEETS_UI_WORKER_TOKEN": "x"}, check=False
+).returncode
+(config / "lock").touch()
+
+(feed / ("0" * 32 + ".json")).touch()  # Lost to a power failure
+
+
+def requests():
+    good = jobs("Good")[-1]["id"]
+    assert post(good, ids["Good"], "wrong") == (401, "unauthorized")
+    assert post("../library", ids["Good"]) == (409, "unknown_job")
+    assert post(good, str(UUID(int=77))) == (409, "unknown_release")
+
+    # Wait for the watcher's lock. A repeated request is the same request.
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        status, attempt = post(good, ids["Good"])
+        assert status == 202 and post(good, ids["Good"]) == (202, attempt)
+        assert post(good, spare) == (409, "already_decided")
+        time.sleep(2)
+        assert jobs("Good")[-1]["history"][-1]["status"] == "queued" and albums() == 0
+    status, _, job = outcome(attempt)
+    assert status == "imported" and job["album_id"] and job["decision"] == "manual"
+    assert post(good, ids["Good"]) == (202, attempt) and albums() == 1
+    assert post(attempt, ids["Good"]) == (409, "not_reviewable")
+    tags = [FLAC(path) for path in Path("/music").rglob("*.flac")]
+    assert [t["musicbrainz_albumid"] for t in tags] == [[ids["Good"]]] * 2
+
+    # Same artist and album as Good, with a remove policy configured.
+    before = snapshot(config / "test.db", Path("/music"))
+    status, _, job = accept("Duplicate")
+    assert status == "duplicate" and job["duplicates"]
+    assert snapshot(config / "test.db", Path("/music")) == before
+
+
+def changes():
+    (Path("/downloads/Changed") / "origin.yaml").write_text("Name: Changed")
+    assert accept("Changed")[:2] == ("needs_review", "source_changed")
+    assert accept("Changed")[0] == "imported"  # Reviewed again with the new files
+    (Path("/downloads/Changed") / "origin.yaml").unlink()
+
+    releases.pop(ids["Gone"])
+    releases[ids["Altered"]]["year"] = 2020
+    outage = releases[ids["Outage"]]
+    releases[ids["Outage"]] = "error"
+    save()
+    before = snapshot(config / "test.db", Path("/music"))
+    assert accept("Gone")[:2] == ("needs_review", "release_missing")
+    assert accept("Altered")[:2] == ("needs_review", "release_changed")
+    assert accept("Outage")[:2] == ("failed", "provider_failure")
+    assert snapshot(config / "test.db", Path("/music")) == before
+    releases[ids["Outage"]] = outage
+    save()
+    # The new attempt carries what is needed to review again and retry.
+    assert accept("Altered")[0] == "imported" and accept("Outage")[0] == "imported"
+    assert albums() == 3
+
+    # Files that change after the review, during the lookup or before the copy.
+    track = Path("/downloads/Swap/1.flac")
+    original = track.read_bytes()
+    plan.write_text("start swap")
+    count = albums()
+    assert (
+        accept("Swap")[:2] == ("needs_review", "source_changed") and albums() == count
+    )
+    track.write_bytes(original)
+    track = Path("/downloads/Drop/1.flac")
+    original = track.read_bytes()
+    plan.write_text("choice drop")
+    assert accept("Drop")[:2] == ("failed", "partial_import")
+    track.write_bytes(original)
+    plan.write_text("files truncate")
+    assert accept("Truncate")[:2] == ("failed", "partial_import")
+
+
+def crashes():
+    plan.write_text("start")
+    assert accept("KillEarly")[:2] == ("failed", "interrupted") and albums() == 0
+    assert accept("KillEarly")[0] == "imported" and albums() == 1
+    plan.write_text("copy")
+    status, reason, job = accept("KillCopy")
+    assert (status, reason) == ("failed", "partial_import") and job["duplicates"]
+    before = snapshot(config / "test.db", Path("/music"))
+    again = accept("KillCopy")
+    assert again[:2] == ("failed", "partial_import")
+    assert again[2]["duplicates"] == job["duplicates"]
+    assert snapshot(config / "test.db", Path("/music")) == before
+    # Without -d. The leftover rows still name files in the download.
+    subprocess.run(
+        ["beet", "remove", "-f", "-a", f"id:{job['duplicates'][0]}"], check=True
+    )
+    assert accept("KillCopy")[0] == "imported"
+    plan.write_text("files")
+    status, reason, job = accept("KillDone")
+    assert (status, reason) == ("imported", "recovered") and job["album_id"]
+
+
+def restarts():
+    global worker
+    # Lose the worker too. The next one settles the attempt it left behind.
+    plan.write_text("files both")
+    attempt = post(jobs("KillBoth")[-1]["id"], ids["KillBoth"])[1]
+    assert worker.wait(20) == -signal.SIGKILL
+    assert jobs("KillBoth")[-1]["history"][-1]["status"] == "importing"
+    worker = start()
+    assert outcome(attempt)[:2] == ("imported", "recovered")
+
+    # The finished album is gone before anyone could check it.
+    plan.write_text("files both")
+    attempt = post(jobs("Replaced")[-1]["id"], ids["Replaced"])[1]
+    assert worker.wait(20) == -signal.SIGKILL
+    subprocess.run(
+        ["beet", "remove", "-f", "-a", f"mb_albumid:{ids['Replaced']}"], check=True
+    )
+    worker = start()
+    assert outcome(attempt)[:2] == ("failed", "outcome_unknown")
+
+    (config / "in-place.yaml").write_text("import: {move: no, copy: no}")
+    # Someone else adds the same release before the worker returns.
+    plan.write_text("start both")
+    attempt = post(jobs("Stolen")[-1]["id"], ids["Stolen"])[1]
+    assert worker.wait(20) == -signal.SIGKILL
+    subprocess.run(
+        [
+            "beet",
+            "-c",
+            "/config/in-place.yaml",
+            "import",
+            "-q",
+            "-I",
+            "-A",
+            "-C",
+            "-W",
+            "/downloads/Twin",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "beet",
+            "modify",
+            "-y",
+            "-a",
+            "-W",
+            "-M",
+            "album:Twin",
+            f"mb_albumid={ids['Stolen']}",
+        ],
+        check=True,
+    )
+    worker = start()
+    assert outcome(attempt)[:2] == ("failed", "interrupted")
+    # That album uses its source in place. It is healthy and must not be removed.
+    assert accept("Twin")[:2] == ("failed", "source_in_library")
+
+    # A request nobody started must not run by surprise after a restart.
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        attempt = post(jobs("Waiting")[-1]["id"], ids["Waiting"])[1]
+        worker.kill()
+        worker.wait()
+        count = albums()
+    worker = start()
+    assert outcome(attempt)[:2] == ("failed", "interrupted") and albums() == count
+    assert accept("Waiting")[0] == "imported" and albums() == count + 1
+
+
+def with_plugins():
+    assert accept("Converted")[0] == "imported"
+    [first, _] = Path("/music").rglob("*.mp3")
+    assert not Item.from_path(os.fsencode(first)).mb_albumid
+
+
+plan = config / "crash"
+worker = start()
+{
+    "requests": requests,
+    "changes": changes,
+    "crashes": crashes,
+    "restarts": restarts,
+    "plugins": with_plugins,
+}[part]()
+worker.send_signal(signal.SIGTERM)
+assert worker.wait(20) == 0
+assert file_hashes(Path("/downloads")) == downloads, "an import changed a download"
+print("Worker checks passed")
