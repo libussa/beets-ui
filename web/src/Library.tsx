@@ -6,6 +6,7 @@ import { Check } from './Check'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
 import { Repair } from './Repair'
+import { Refresh } from './Refresh'
 import { Provenance } from './Provenance'
 
 const PAGE = 60
@@ -293,6 +294,7 @@ function Opened({
       )}
       {album && data.actions && <Repair album={album} repaired={() => setVersion(version + 1)} />}
       {album && <Tracks album={album} />}
+      {album && data.actions && <Refresh album={album} written={() => setVersion(version + 1)} />}
       {job && (
         <details className="more">
           <summary>

@@ -463,6 +463,43 @@ def repaired(jobs, album, kind):
     return {"status": "done", "at": at, "attempt": fields["id"]}
 
 
+def refreshed(snapshot, key):
+    """A release whose provider corrected the year and two titles."""
+    album = next(a for a in snapshot.albums if a.id == key)
+    every = list(range(album.tracks))
+
+    def change(field, old, value, tracks, file=None):
+        return {
+            "field": field,
+            "library": old,
+            "value": value,
+            "file": file or old,
+            "written": True,
+            "tracks": tracks,
+        }
+
+    year = str(album.year)
+    changes = [
+        change("year", year, str(album.year + 1), every),
+        change("label", "Sample Editions", "Sample Editions Ltd", every),
+        change("title", TITLES[0], TITLES[0] + " (Intro)", [0]),
+        change("title", TITLES[1], TITLES[1] + ", Pt. 1", [1]),
+        change("comments", None, None, [2], "Ripped by hand"),
+        change("mb_workid", None, f"{key:08x}-0000-4000-8000-000000000000", [0]),
+    ]
+    return {
+        "id": f"{key:032x}",
+        "status": "ready",
+        "at": datetime.now(UTC),
+        "tracks": [
+            {"disc": 1, "track": n, "title": title}
+            for n, title in enumerate(TITLES[: album.tracks], 1)
+        ],
+        "unmatched": [],
+        "changes": changes,
+    }
+
+
 def details(albums, key):
     album = next((a for a in albums if a.id == key), None)
     if not album:
@@ -473,6 +510,7 @@ def details(albums, key):
         items[3]["size"] = None
     return {
         **album.model_dump(),
+        "release_id": album.release_id or str(UUID(int=key)),
         "label": "Sample Editions",
         "catalog": f"SE-{key:03}",
         "country": "FR",

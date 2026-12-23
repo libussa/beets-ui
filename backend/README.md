@@ -349,6 +349,30 @@ the feed until the worker restarts.
   [replace the album](#keep-or-replace-a-duplicate). The folder of the new
   copy can get a suffix, as with any replacement.
 
+## Refresh the metadata of an album
+
+`POST /refresh` takes `{"album": ID}` and looks up the release beside the
+imports. `GET /refresh/ID` returns the preview, and `POST /retag` with
+`{"album": ID, "preview": PREVIEW_ID}` writes it under the lock.
+[refresh.py](../observer/refresh.py) keeps the preview in the feed until the
+worker restarts.
+
+- **Compared** — The new release with the library, and all tags that Beets
+  would write with those in each file. Beets writes every tag of a file at
+  once, so this includes edits by other programs.
+- **Tracks** — Matched by release track, recording, then title. A track the
+  release does not have keeps its metadata.
+- **Kept** — A field that the provider leaves empty, as on import. Also the
+  length and the cover address, and genres with
+  their style when `lastgenre` is enabled.
+- **Written** — Only the values in the preview, without another lookup, and
+  only to files whose tags change. If anything differs from the preview by
+  then, nothing is written. With `import.write: no` only the library changes.
+- **Refused** — When a file is gone, outside the music directory, read-only,
+  or linked from elsewhere, as that would change the other copy.
+- **Interrupted** — Each file and its track are saved together. Look again to
+  see what is left. Files are never moved. `beet move` does that.
+
 ## Delete an album
 
 `POST /delete` takes `{"album": ID, "revision": HASH}`. The hash comes from
@@ -410,6 +434,9 @@ only invented in-memory examples. Use a single Uvicorn worker.
 - `GET /api/library/{id}/repairs` returns the repairs asked for, and
   `POST /api/library/{id}/repairs/cover` or `/find` asks for one, with the
   same header.
+- `GET /api/library/{id}/refresh` returns the metadata preview, `POST` makes
+  one, and `POST /api/library/{id}/refresh/apply` takes its
+  `{"preview": ID}`. Both need the same header.
 - `POST /api/library/{id}/delete` takes the `{"revision": HASH}` shown with
   the album and needs the same header as the import requests. The outcome
   appears under `removals` in the state.

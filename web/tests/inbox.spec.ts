@@ -149,6 +149,20 @@ test('look for a cover and for the download of a missing file', async ({ page })
   await expect(details.getByRole('button', { name: 'Replace album #692' })).toBeVisible()
 })
 
+test('preview the changes to an album before they are written', async ({ page }) => {
+  await page.goto('/#library/691')
+  const album = page.getByRole('dialog')
+  await album.getByText('Update metadata').click()
+  await album.getByRole('button', { name: 'Look for changes' }).click()
+  await expect(album.getByRole('row', { name: /Label/ })).toContainText('Sample Editions Ltd')
+  await expect(album.getByRole('row', { name: /Comments/ })).toContainText('Only in the file')
+  await album.getByText('2 different changes').click()
+  await expect(album).toContainText('(Intro)')
+  await expect(album.getByText('Work ID')).toBeHidden()
+  await album.getByRole('button', { name: 'Write these changes' }).click()
+  await expect(album).toContainText('The library and the files are up to date')
+})
+
 test('covers start small, and the chosen size is remembered', async ({ page }) => {
   await page.goto('/#library')
   const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width

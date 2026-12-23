@@ -39,6 +39,7 @@ async def lifespan(app):
         *app.state.demo, app.state.decisions = demo.demo()
         app.state.removals = []
         app.state.repairs = {}
+        app.state.refreshes = {}
         app.state.scan = {"running": False, "error": None, "result": None}
         app.state.data = state(*app.state.demo, demo=True)
         app.state.decide = partial(remember, app.state.decisions)
@@ -144,6 +145,10 @@ class Pause(BaseModel):
 
 class Delete(BaseModel):
     revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class Preview(BaseModel):
+    preview: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
 JobId = Annotated[str, PathParam(pattern=r"^[\w-]{1,80}$")]
@@ -348,6 +353,45 @@ async def repair(album: PositiveInt, kind: Literal["cover", "find"]):
     return {}
 
 
+@app.get("/api/library/{album}/refresh")
+async def read_refresh(album: PositiveInt):
+    """What refreshing the metadata of an album would change, or has changed."""
+    if app.state.data["demo"]:
+        return {"refresh": app.state.refreshes.get(album)}
+    return (await read_library(f"refresh/{album}")).json()
+
+
+@app.post(
+    "/api/library/{album}/refresh", status_code=202, dependencies=[Depends(same_site)]
+)
+async def refresh(album: PositiveInt):
+    """Look up the release of an album and compare. This changes nothing."""
+    if app.state.data["demo"]:
+        demo_refreshes(album, "looking", demo.refreshed(app.state.demo[1], album))
+    elif not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    else:
+        await call_worker("refresh", {"album": album})
+    return {}
+
+
+@app.post(
+    "/api/library/{album}/refresh/apply",
+    status_code=202,
+    dependencies=[Depends(same_site)],
+)
+async def retag(album: PositiveInt, body: Preview):
+    """Write the changes of one preview to the library and the files."""
+    if app.state.data["demo"]:
+        done = {"id": body.preview, "status": "done", "at": datetime.now(UTC)}
+        demo_refreshes(album, "running", done | {"left": []})
+    elif not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    else:
+        await call_worker("retag", {"album": album, "preview": body.preview})
+    return {}
+
+
 @app.get("/api/library/{album}/art")
 async def album_art(album: PositiveInt):
     response = await read_library(f"albums/{album}/art")
@@ -369,6 +413,13 @@ def demo_refresh(paused=None):
         paused=app.state.data["paused"] if paused is None else paused,
     )
     app.state.revision += 1
+
+
+def demo_refreshes(album, status, then):
+    app.state.refreshes[album] = {"status": status, "at": datetime.now(UTC)}
+    asyncio.get_running_loop().call_later(
+        1, partial(app.state.refreshes.__setitem__, album, then)
+    )
 
 
 def demo_repair(album, kind):

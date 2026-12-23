@@ -32,7 +32,7 @@ from beets.importer import Action, DuplicateAction, ImportAbortError, ImportSess
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
-from beetsplug import library, missed, removal, repair
+from beetsplug import library, missed, refresh, removal, repair
 from beetsplug.inbox import (
     AUDIO,
     FEED,
@@ -301,6 +301,8 @@ def run(lib, key):
         return removal.run(lib, key, {f for job in attempts() for f in covers(job)})
     if key.startswith(repair.COVER):
         return repair.cover(lib, key)
+    if key.startswith(repair.REFRESH):
+        return refresh.run(lib, key)
     bring(lib, key)
 
 
@@ -601,6 +603,39 @@ class Worker:
             log.warning(f"Could not look for a download ({type(error).__name__})")
             repair.tell(key, "failed")
 
+    def refresh(self, album):
+        """Look up the release of an album beside the imports, for a preview."""
+        with self.deciding:
+            key = f"{repair.REFRESH}{album}"
+            if (last := repair.told(key)) and last["status"] in refresh.BUSY:
+                return
+            refresh.readied(self.lib, album)
+            token = uuid4().hex
+            repair.tell(key, "looking", id=token)
+        threading.Thread(target=self.compare, args=(album, token), daemon=True).start()
+
+    def compare(self, album, token):
+        key = f"{repair.REFRESH}{album}"
+        try:
+            refresh.preview(self.lib, album, token)
+        except Refused as error:
+            repair.tell(key, "failed", id=token, reason=str(error))
+        except Exception as error:  # noqa: BLE001 - never leave it looking
+            log.warning(f"Could not compare the metadata ({type(error).__name__})")
+            repair.tell(key, "failed", id=token)
+
+    def retag(self, album, preview):
+        """Queue writing the changes of one preview, as the user saw them."""
+        with self.deciding:
+            key = f"{repair.REFRESH}{album}"
+            last = repair.told(key)
+            if not last or last["id"] != preview:
+                raise Refused("preview_gone")
+            if last["status"] != "ready":
+                return  # Already asked for
+            publish(key, {**last, "status": "queued"})
+            self.queue.put(f"{key}-{preview}")
+
     def recover(self, album, found):
         """Match a download again, to compare it with the album it came from."""
         with self.deciding:
@@ -863,7 +898,7 @@ class Worker:
 
     def settle(self, key):
         """One attempt must never stop the worker from serving the others."""
-        if key.startswith(repair.COVER):
+        if key.startswith((repair.COVER, repair.REFRESH)):
             repair.settle(key)
             return
         deletion = key.startswith(removal.PREFIX)
@@ -895,7 +930,7 @@ class Worker:
                     check=False,
                 )
                 self.settle(key)
-                if key.startswith(repair.COVER):
+                if key.startswith((repair.COVER, repair.REFRESH)):
                     continue
                 # Still under the lock, so the new album is the one just checked.
                 self.replace(key)
@@ -922,6 +957,8 @@ def handler(worker, token):
                     answer = files(url.path.removeprefix("/files/"))
                 elif url.path.startswith("/repairs/"):
                     answer = repair.read(int(url.path.removeprefix("/repairs/")))
+                elif url.path.startswith("/refresh/"):
+                    answer = refresh.read(int(url.path.removeprefix("/refresh/")))
                 elif url.path == "/scan":
                     answer = worker.scan.read()
                 else:
@@ -955,6 +992,8 @@ def handler(worker, token):
                         "scan",
                         "cover",
                         "find",
+                        "refresh",
+                        "retag",
                     )
                     or not 0 < size < 1024
                 ):
@@ -962,7 +1001,12 @@ def handler(worker, token):
                 body = json.loads(self.rfile.read(size))
                 if operation == "scan":
                     return self.answer(worker.scan.start)
-                if operation in ("cover", "find"):
+                if operation == "retag":
+                    album, preview = body["album"], body["preview"]
+                    if type(album) is not int or not isinstance(preview, str):
+                        raise TypeError
+                    return self.answer(worker.retag, album, preview)
+                if operation in ("cover", "find", "refresh"):
                     if type(body["album"]) is not int:
                         raise TypeError
                     return self.answer(getattr(worker, operation), body["album"])

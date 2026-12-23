@@ -468,6 +468,7 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
         "albums/2": httpx.Response(503, json={}),
         "files/abc": httpx.Response(200, json={"items": [], "size": 0}),
         "repairs/1": httpx.Response(200, json={"cover": None, "find": None}),
+        "refresh/1": httpx.Response(200, json={"refresh": None}),
         "scan": httpx.Response(200, json={"running": True}),
     }
     seen = []
@@ -501,8 +502,10 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
         assert (await client.get("/api/scan")).json() == {"running": True}
         assert (await client.post("/api/scan")).status_code == 403
         assert await get("/1/repairs") == 200
-        response = await client.post("/api/library/1/repairs/cover")
-        assert response.status_code == 403
+        assert await get("/1/refresh") == 200
+        for path in ("repairs/cover", "refresh", "refresh/apply"):
+            response = await client.post(f"/api/library/1/{path}", json={})
+            assert response.status_code == 403
 
 
 def test_an_attempt_covers_every_disc_it_joined():

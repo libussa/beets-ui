@@ -335,3 +335,16 @@ dialog .sleeve { padding-right:39px }
   .sleeve p { margin:3px 0 6px }
   .finding { font-size:12px }
 }
+.more .refresh > p { display:block; padding:0; margin:0 0 10px; background:none; font-size:13px; line-height:1.5 }
+.more .refresh > .problem { margin-top:10px }
+.refresh [role=status] { text-align:left; color:var(--muted) }
+.refresh thead td { width:118px }
+.refresh tbody :is(th,td) { white-space:normal; overflow-wrap:anywhere }
+.refresh small { display:block; font-size:11px; color:var(--muted) }
+.refresh details { margin-bottom:10px }
+.refresh td details { margin:0 }
+.refresh details > summary { gap:5px; padding:3px 0; color:var(--ink) }
+.more .refresh details > summary > svg { margin-left:0; transform:none }
+.more .refresh details[open] > summary > svg { transform:rotate(90deg) }
+.refresh ul { margin:4px 0; padding:0; list-style:none }
+.refresh li { display:block; padding:4px 0 }

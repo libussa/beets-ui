@@ -15,7 +15,7 @@ from beetsplug.inbox import AUDIO, FEED, now, publish
 from beetsplug.library import letters, located
 from beetsplug.removal import Refused, others
 
-COVER, FIND = "cover-", "find-"
+COVER, FIND, REFRESH = "cover-", "find-", "refresh-"
 CLOSE = 3  # Seconds that two copies of a track can differ in length
 ENOUGH = 0.6  # Share of the album's tracks that a download must have
 
@@ -33,7 +33,7 @@ def told(key):
 
 def forget():
     """A request that a restart cut short must not look as if it still runs."""
-    for kind in (COVER, FIND):
+    for kind in (COVER, FIND, REFRESH):
         for path in FEED.glob(kind + "*"):
             path.unlink()
 

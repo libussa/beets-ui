@@ -51,6 +51,7 @@ parts = {
     "library": ["Good"],
     "scan": ["Good"],
     "repair": ["Lost", "Short"],
+    "refresh": ["Good", "Cut"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
     "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
     "pause": ["Good", "Later"],
@@ -121,6 +122,7 @@ class Crash(BeetsPlugin):
         self.register_listener("item_copied", lambda item: self.at("copy"))
         self.register_listener("import_task_choice", lambda task: self.at("choice", task))
         self.register_listener("item_removed", self.removed)
+        self.register_listener("after_write", lambda item: self.at("write"))
         self.register_listener("import_task_files", lambda task: self.at("files", task))
     def removed(self, item):
         plan = Path("/config/crash")
@@ -986,6 +988,108 @@ def repairing():
         assert post(None, None, operation="find", album=bad)[0] == 400
 
 
+def refreshing():
+    def ended(album):
+        for _ in range(100):
+            found = get(f"refresh/{album}")[1]["refresh"]
+            if found["status"] not in ("looking", "queued", "running"):
+                return found
+            time.sleep(0.1)
+        raise AssertionError("No answer")
+
+    def compare(album):
+        status, answer = post(None, None, operation="refresh", album=album)
+        return ended(album) if status == 202 else answer
+
+    def apply(album, preview):
+        request = {"album": album, "preview": preview["id"]}
+        status, answer = post(None, None, operation="retag", **request)
+        return ended(album) if status == 202 else answer
+
+    def rows(preview):
+        assert preview["status"] == "ready" and "values" not in preview, preview
+        fields = ("field", "library", "value", "file", "tracks")
+        return {
+            tuple(map(str, map(change.get, fields))) for change in preview["changes"]
+        }
+
+    def restart():
+        """The provider of the bench reads its answers when Beets starts."""
+        global worker
+        save()
+        worker.send_signal(signal.SIGTERM)
+        assert worker.wait(20) == 0
+        worker = start()
+
+    good = accept("Good")[2]["album_id"]
+    folder = Path(get(f"albums/{good}")[1]["folders"][0])
+    preview = compare(good)
+    assert preview["status"] == "same", preview
+    # The provider corrects a title and the year. Someone edited a file.
+    new = releases[ids["Good"]]
+    new |= {"year": 2001, "album": "Better"}
+    new["tracks"][1]["title"] = "Moonlight"
+    restart()
+    first, second = sorted(folder.glob("*.flac"))
+    tags = FLAC(first)
+    tags["arranger"] = ""  # Not a change
+    tags["composer"] = "Edited"
+    tags.save()
+    before = file_hashes(folder), snapshot(config / "test.db")
+    preview = compare(good)
+    assert rows(preview) >= {
+        ("album", "dooG Unrelated", "Better", "dooG Unrelated", "[0, 1]"),
+        ("year", "None", "2001", "None", "[0, 1]"),
+        ("title", "Moon", "Moonlight", "Moon", "[1]"),
+        ("composers", "None", "None", "Edited", "[0]"),
+    }, preview["changes"]
+    assert not any(change["field"] == "arrangers" for change in preview["changes"])
+    assert (file_hashes(folder), snapshot(config / "test.db")) == before
+    # What changed since is not written over.
+    tags["composer"] = "Edited again"
+    tags.save()
+    assert apply(good, preview)["reason"] == "album_changed"
+    assert apply(good, {"id": "x"}) == "preview_gone"
+    # A crash half way leaves the rest for another preview.
+    preview = compare(good)
+    (config / "crash").write_text("write")
+    assert apply(good, preview)["status"] == "failed"
+    preview = compare(good)
+    assert rows(preview) >= {
+        ("album", "dooG Unrelated", "Better", "None", "[0]"),
+        ("album", "dooG Unrelated", "Better", "dooG Unrelated", "[1]"),
+    }, preview["changes"]
+    answer = apply(good, preview)
+    assert (answer["status"], answer["left"]) == ("done", []), answer
+    assert FLAC(second)["title"] == ["Moonlight"] and "composer" not in FLAC(first)
+    found = get(f"albums/{good}")[1]
+    assert (found["title"], found["year"]) == ("Better", 2001)
+    assert found["folders"] == [str(folder)]  # Files keep their names.
+    assert compare(good)["status"] == "same"
+
+    # A track that the release no longer has keeps its tags, and the other one
+    # keeps the ID that the provider no longer gives.
+    cut = accept("Cut")[2]["album_id"]
+    releases[ids["Cut"]] |= {"year": 2002}
+    releases[ids["Cut"]]["tracks"].pop()
+    del releases[ids["Cut"]]["tracks"][0]["track_id"]
+    restart()
+    preview = compare(cut)
+    assert preview["unmatched"] == [1]
+    changes = [(change["field"], change["tracks"]) for change in preview["changes"]]
+    assert sorted(changes) == [("tracktotal", [0]), ("year", []), ("year", [0])]
+    catalog["releases"][ids["Cut"]] = "error"
+    restart()
+    assert compare(cut)["reason"] == "provider_failure"
+    # Writing would also change another name of the same file.
+    file = next(Path(get(f"albums/{cut}")[1]["folders"][0]).glob("*.flac"))
+    os.link(file, "/music/other.flac")
+    assert compare(cut) == "linked_files"
+    file.unlink()
+    assert compare(cut) == "files_missing" and compare(99) == "unknown_album"
+    assert post(None, None, operation="retag", album=cut)[0] == 400
+
+
 def delete(album, revision=None):
     """Ask to delete an album as it is now, and wait for the outcome."""
     revision = revision or get(f"albums/{album}")[1]["revision"]
@@ -1701,6 +1805,7 @@ worker = start()
     "library": browsing,
     "scan": scanning,
     "repair": repairing,
+    "refresh": refreshing,
     "delete": deletion,
     "replace": replacing,
     "missed": missing,

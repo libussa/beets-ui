@@ -88,6 +88,11 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   **Find the download** looks through your downloads for the files that are
   gone or the tracks it never had. If one helps, compare it and replace the
   album. The old one is deleted only after the new files are checked.
+- **Update metadata**, in an album's details, looks up its release again and
+  shows what differs from the library and from the tags in the files, also
+  where another program changed them. **Write these changes** then writes
+  exactly that. Files and folders keep their names. There is no undo, so
+  restore a backup to go back.
 - **Where it came from**, in an album's details, shows the download folder,
   when its files were written, when and how it was imported, and its album
   tags before and after. An open import has the same under **Source
@@ -121,8 +126,8 @@ snapshot command, optional watcher events and tests. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
 an existing Beets installation. The [worker guide](backend/README.md#import-a-reviewed-album)
-covers the lock, network and token it needs. Library maintenance is future
-work in [PLAN.md](PLAN.md).
+covers the lock, network and token it needs. What comes
+next is in [PLAN.md](PLAN.md).
 
 ## Develop and test
 

@@ -254,8 +254,9 @@ order:
    once. Reuse the comparison from v0.4.
 3. **Repairs** — **Done on the bench.** Fetch a cover, or bring back missing tracks and files, for
    the albums the user chooses.
-4. **Metadata refresh and retagging** — Preview every change first. This
-   rewrites files that are already in the library, so it comes last.
+4. **Metadata refresh and retagging** — **Done on the bench.** Preview every change first, for
+   one album at a time. This rewrites files that are already in the library,
+   so it comes last.
 
 Before calling it v1.0, also:
 
