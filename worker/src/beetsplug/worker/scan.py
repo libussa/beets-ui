@@ -14,10 +14,12 @@ from uuid import UUID
 from beets import logging
 from beetsplug.inbox import AUDIO, FEED, now, publish
 from beetsplug.worker.library import (
+    ALBUMS,
     connect,
     lacking,
     letters,
     located,
+    provider,
     shown,
     size,
     summary,
@@ -77,7 +79,7 @@ def rows(lib):
             "SELECT id, album_id, path, format, disc, track, disctotal, tracktotal"
             " FROM items ORDER BY disc, track, id"
         ).fetchall()
-        return items, db.execute("SELECT * FROM albums").fetchall()
+        return items, db.execute(ALBUMS).fetchall()
 
 
 def walk(root):
@@ -98,6 +100,12 @@ def edition_of(row):
         return None
 
 
+def release_of(row):
+    """The release and its provider, or None when either is not known."""
+    source = provider(row)
+    return (source, row["mb_albumid"]) if source and row["mb_albumid"] else None
+
+
 def named(row):
     """Artist and title without case, accents, spaces and punctuation."""
     artist, title = letters(row["albumartist"]), letters(row["album"])
@@ -109,8 +117,8 @@ def duplicates(albums):
     group of their own, also when it has other editions in the library."""
     alike = defaultdict(list)
     for row in albums:
-        if row["mb_albumid"]:
-            alike["release", row["mb_albumid"]].append(row)
+        if release := release_of(row):
+            alike["release", release].append(row)
         if edition := edition_of(row):
             alike["edition", edition].append(row)
         if name := named(row):
@@ -129,7 +137,7 @@ def duplicates(albums):
     rows = {row["id"]: row for row in albums}
     for group in {min(group): group for group in groups.values()}.values():
         found = [rows[key] for key in group]
-        if len({row["mb_albumid"] or row["id"] for row in found}) > 1:
+        if len({release_of(row) or row["id"] for row in found}) > 1:
             # Only what holds for all of them
             alone = len({*map(named, found)}) == 1 and not all(map(edition_of, found))
             result.append(("name" if alone else "edition", found))

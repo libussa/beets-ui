@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 
 from beets import config
 from beets.util import fnmatch_all
@@ -26,6 +27,13 @@ ORDERS = {
 PAGE = 200
 # Clutter by default in Beets. These go without a mention.
 JUNK = ["Thumbs.DB", ".DS_Store"]
+# Beets keeps the provider of a release on its tracks, and mostly on the album.
+ALBUMS = """SELECT *, coalesce(
+    (SELECT value FROM album_attributes
+     WHERE entity_id = albums.id AND key = 'data_source'),
+    (SELECT value FROM items JOIN item_attributes ON entity_id = items.id
+     WHERE album_id = albums.id AND key = 'data_source' LIMIT 1)
+) AS data_source FROM albums"""
 
 
 def get(lib, path, params):
@@ -135,8 +143,7 @@ def browse(lib, q="", format="", sort="added", offset=0, limit=60):
         db.execute("BEGIN")  # The count and the page must agree.
         [total] = db.execute(f"SELECT count(*) FROM albums WHERE {where}", values)
         rows = db.execute(
-            f"SELECT * FROM albums WHERE {where} ORDER BY {ORDERS[sort]}"
-            " LIMIT ? OFFSET ?",
+            f"{ALBUMS} WHERE {where} ORDER BY {ORDERS[sort]} LIMIT ? OFFSET ?",
             [*values, *page],
         ).fetchall()
         formats = db.execute(
@@ -160,6 +167,15 @@ def browse(lib, q="", format="", sort="added", offset=0, limit=60):
         }
 
 
+def provider(row):
+    """Whose release ID an album has, or None when that is not known. Two
+    providers can use the same ID, but only MusicBrainz has UUIDs."""
+    try:
+        return row["data_source"] or (UUID(row["mb_albumid"] or "") and "MusicBrainz")
+    except ValueError:
+        return None
+
+
 def summary(row, tracks, formats):
     added = row["added"] and datetime.fromtimestamp(row["added"], UTC).isoformat()
     art = f"/api/library/{row['id']}/art" if row["artpath"] else None
@@ -172,6 +188,7 @@ def summary(row, tracks, formats):
         "tracks": tracks,
         "format": ", ".join(sorted((formats or "").split(","))) or None,
         "release_id": row["mb_albumid"] or None,
+        "provider": provider(row),
         "artwork": art,
     }
 
@@ -267,7 +284,7 @@ def track(item, path, name):
 def details(lib, key):
     with connect(lib) as db:
         db.execute("BEGIN")
-        album = db.execute("SELECT * FROM albums WHERE id = ?", [key]).fetchone()
+        album = db.execute(f"{ALBUMS} WHERE id = ?", [key]).fetchone()
         items = db.execute(
             "SELECT * FROM items WHERE album_id = ? ORDER BY disc, track, id", [key]
         ).fetchall()

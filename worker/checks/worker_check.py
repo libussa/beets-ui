@@ -598,7 +598,7 @@ def providers():
     assert (status, reason) == ("imported", None), reason
     assert provider(job) == ("Discogs", "1001")
     album = get(f"albums/{job['album_id']}")[1]
-    assert album["release_id"] == "1001"
+    assert provider(album) == ("Discogs", "1001")
     for path in Path("/music").rglob("*.flac"):
         assert Item.from_path(os.fsencode(path)).mb_albumid == "1001"
     # The metadata comes from there too, and has not changed since.
@@ -983,12 +983,14 @@ def scanning():
     add("Copy 1", one, mb_albumid=key, mb_releasegroupid=group)
     add("Copy 2", one, mb_albumid=key, mb_releasegroupid=group)
     add("Copy 3", one, mb_albumid=other, mb_releasegroupid=group)
-    add("Press 1", one, mb_albumid="101", mb_releasegroupid="0")
-    add("Press 2", one, mb_albumid="102", mb_releasegroupid="0")
+    # Providers can use the same ID, and an album may not say whose it has.
+    add("Press 1", one, mb_albumid="101", data_source="Discogs")
+    add("Press 2", one, mb_albumid="101", data_source="Deezer")
+    add("Press 3", one, mb_albumid="101", data_source="Discogs")
     add("Blue", one, album="Self", mb_releasegroupid=other)
     add("Green", one, album="Self", mb_releasegroupid=key)
     add("Name 1", one, album="L\u00e9 Nom!", mb_albumid="103", mb_releasegroupid="0")
-    add("Name 2", one, album="le nom", albumartist="a.")
+    add("Name 2", one, album="le nom", albumartist="a.", mb_albumid="103")
     lib.add(Item(title="Single", path=b"/music/single.mp3"))
     # Beside an album, a log belongs there and a second copy does not.
     for name in ("Whole/rip.log", "Whole/Scans/back.jpg", "Whole/1-1 (1).mp3"):
@@ -1037,11 +1039,12 @@ def scanning():
         )
     }
     assert result["loose"] == ["single.mp3"] and result["unknown"] == 2
-    assert result["beside"] == 3 and result["albums"] == 20
+    assert result["beside"] == 3 and result["albums"] == 21
     assert [
         (g["reason"], [a["title"] for a in g["albums"]]) for g in result["duplicates"]
     ] == [
         ("release", ["Copy 1", "Copy 2"]),
+        ("release", ["Press 1", "Press 3"]),
         ("name", ["L\u00e9 Nom!", "le nom"]),
         ("edition", ["Copy 1", "Copy 2", "Copy 3"]),
     ]

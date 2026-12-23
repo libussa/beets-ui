@@ -522,6 +522,7 @@ def details(albums, key):
     return {
         **album.model_dump(),
         "release_id": album.release_id or str(UUID(int=key)),
+        "provider": "MusicBrainz",
         "label": "Sample Editions",
         "catalog": f"SE-{key:03}",
         "country": "FR",

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Import, request } from './Accept'
 import { Clutter } from './Delete'
-import { type AlbumDetails, type Candidate, chosen, duration, type Job, megabytes, timestamp, title } from './data'
+import { type AlbumDetails, type Candidate, chosen, duration, type Job, megabytes, same, timestamp, title } from './data'
 
 type Tracks = AlbumDetails['items']
 type Download = { items: Tracks; size: number; unread: string[] }
@@ -186,7 +186,7 @@ function Against({
         <a className="release" href={'#library/' + id}>
           Album #{id}, {title(album)}
         </a>
-        {album.release_id && album.release_id === match?.release_id && ' is the same release.'}
+        {match && same(album, match) && ' is the same release.'}
       </p>
       <Facts left={{ ...told, name: 'Download', files: download, added: 'New' }} right={side(album)} />
       <TrackLists left={download.items} right={album.items} names={['the download', 'the library']} />
@@ -302,11 +302,10 @@ export function Pair({ ids, changed }: { ids: [number, number]; changed: string 
   if (left instanceof Error || right instanceof Error) return <p className="problem">These albums cannot be read right now.</p>
   const lost = !left ? ids[0] : !right ? ids[1] : 0
   if (!left || !right) return <p>Album #{lost} is no longer in the library.</p>
+  const one = same(left, right)
   return (
     <div className="duplicates match-data">
-      {left.release_id && right.release_id && (
-        <p>{left.release_id === right.release_id ? 'Both are the same release.' : 'These are different releases.'}</p>
-      )}
+      {one !== null && <p>{one ? 'Both are the same release.' : 'These are different releases.'}</p>}
       <Facts left={side(left)} right={side(right)} />
       <TrackLists left={left.items} right={right.items} names={['#' + left.id, '#' + right.id]} />
       {[left, right].map((album) => (

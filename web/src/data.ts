@@ -24,6 +24,7 @@ type Metadata = {
 }
 export type Album = Metadata & { id: number; added: string | null }
 export type AlbumDetails = Album & {
+  provider?: string | null // Absent from an older worker
   label: string | null
   catalog: string | null
   country: string | null
@@ -291,6 +292,13 @@ export function title(item: Job | Album | Removal) {
 }
 export function summary(item: Job | Album) {
   return [item.year, item.format, item.tracks && item.tracks + ' tracks'].filter(Boolean).join(' · ')
+}
+
+type Release = { release_id: string | null; provider?: string | null }
+/** Whether two releases are one. Null when that cannot be told from their IDs. */
+export function same(a: Release, b: Release) {
+  const comparable = a.release_id && b.release_id && a.provider && a.provider === b.provider
+  return comparable ? a.release_id === b.release_id : null
 }
 
 /** The candidate an attempt chose. Two providers can use the same ID. */

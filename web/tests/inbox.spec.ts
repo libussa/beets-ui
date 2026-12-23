@@ -136,6 +136,26 @@ test('scan the library, then open an album from the findings', async ({ page }) 
   await expect(row).toBeVisible()
 })
 
+test('call two albums the same release only when one provider says so', async ({ page }) => {
+  let providers = ['Discogs', 'Discogs']
+  await page.route(/\/api\/library\/\d+$/, async (route) => {
+    const album = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...album, release_id: '106', provider: providers[album.id % 2] } })
+  })
+  async function compare() {
+    await page.goto('/#library/check')
+    await page.reload()
+    await page.getByText('Duplicate albums').click()
+    await page.getByText('Other editions of one album').click()
+    await expect(page.getByRole('row', { name: /^Tracks/ })).toBeVisible()
+  }
+  await compare()
+  await expect(page.getByText('Both are the same release.')).toBeVisible()
+  providers = ['Discogs', 'Deezer']
+  await compare()
+  await expect(page.getByText(/the same release|different releases/)).toHaveCount(0)
+})
+
 test('look for a cover and for the download of a missing file', async ({ page }) => {
   await page.goto('/#library/692')
   const album = page.getByRole('dialog')
