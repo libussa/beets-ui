@@ -5,7 +5,7 @@ import pytest
 
 from .app import app
 from .proof_feed import convert
-from .state import Store
+from .state import Job, Store
 
 
 def test_replay_and_restart(tmp_path):
@@ -118,3 +118,31 @@ async def test_demo_is_isolated(monkeypatch, tmp_path, client):
         data = (await client.get("/api/state")).json()
         assert data["demo"] and data["jobs"] and data["albums"]
     assert not list(tmp_path.iterdir())
+
+
+def test_comparison_evidence_and_older_reports():
+    old = {
+        "distance": 0.2,
+        "penalties": ["year"],
+        "mapping": [{"file": "1.flac", "title": "A", "target": "B", "index": 1}],
+    }
+    new = {
+        "distance": 0.2,
+        "penalties": [{"name": "year", "weight": 0.2}],
+        "missing": [{"index": 2, "target": "C", "target_length": 61.5}],
+        "extra": [],
+        "url": "https://example.org/release",
+    }
+    job = {
+        "id": "a",
+        "source": "A",
+        "history": [{"status": "needs_review"}],
+        "candidates": [old, new],
+    }
+    before, after = Job.model_validate(job).candidates
+    assert before.penalties[0].name == "year" and before.penalties[0].weight is None
+    assert before.mapping[0].target == "B" and before.missing is None
+    assert after.penalties[0].weight == 0.2 and after.extra == []
+    assert after.missing[0].target_length == 61.5
+    with pytest.raises(ValueError):
+        Job.model_validate({**job, "candidates": [{**new, "url": "javascript:x"}]})

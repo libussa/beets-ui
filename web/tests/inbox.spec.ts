@@ -11,7 +11,25 @@ test('inspect a recommendation and distinguish other review outcomes', async ({ 
     details.getByRole('region', { name: 'Outcome' }).getByText('No strong match'),
   ).toBeVisible()
   await details.getByText('83.7%').click()
-  await expect(details.getByText('Differences — year, country, tracks')).toBeVisible()
+  await expect(
+    details.getByText('Differences — track details −6.3, year −6.0, country −4.0'),
+  ).toBeVisible()
+  await expect(details.getByRole('row', { name: 'Year 2024 2024 2023 −6.0' })).toBeVisible()
+  await expect(details.getByRole('row', { name: 'Catalog no. – SF-024 SF-024', exact: true })).toBeVisible()
+  await details.getByText('10 matched', { exact: true }).click()
+  await expect(details.getByRole('listitem').filter({ hasText: 'Extended Version' })).toContainText(
+    'Differs in duration, title',
+  )
+  await details.getByText('79.8%').click()
+  await details.getByText('10 matched · 3 missing').click()
+  await expect(details.getByText('Missing from the files').filter({ visible: true })).toHaveCount(
+    3,
+  )
+  await expect(details.getByRole('listitem').filter({ hasText: 'Outline' })).toContainText('2-1')
+  await expect(details.getByRole('link', { name: 'catalog number' })).toHaveAttribute(
+    'href',
+    /query=catno%3A%22SF-024%22&type=release/,
+  )
   await details.getByText('Source details').click()
   await expect(details.getByText('medium')).toBeVisible()
   await page.getByRole('button', { name: /Parallel Lines/ }).click()
@@ -58,5 +76,10 @@ test('phone detail opens over the inbox and returns to the list', async ({ page 
   ).toBeVisible()
   await modal.getByRole('button', { name: 'Close details' }).click()
   await expect(modal).toHaveCount(0)
+  await page.getByRole('button', { name: /Night Transit/ }).click()
+  await modal.getByText('62.0%').click()
+  await modal.getByText('5 matched · 5 extra').click()
+  await expect(modal.getByText('Not on this release')).toHaveCount(5)
+  expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })

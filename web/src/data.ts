@@ -23,12 +23,31 @@ type Metadata = {
   release_id: string | null
 }
 export type Album = Metadata & { id: number; added: string }
-export type Candidate = Omit<Metadata, 'format' | 'artwork'> & {
-  distance: number
-  country: string | null
-  label: string | null
-  catalog: string | null
+export type Tags = Record<
+  'artist' | 'title' | 'country' | 'label' | 'catalog' | 'media' | 'edition',
+  string | null
+> & { year: number | null }
+export type Track = {
+  file: string | null
+  title: string | null
+  length: number | null
+  target: string | null
+  target_length: number | null
+  index: number | null
+  medium: number | null
+  medium_index: number | null
   penalties: string[]
+}
+export type Candidate = Tags & {
+  release_id: string | null
+  provider: string | null
+  url: string | null
+  distance: number
+  tracks: number | null
+  penalties: { name: string; weight: number | null }[]
+  mapping: Track[]
+  missing: Track[] | null
+  extra: Track[] | null
 }
 export type Job = Metadata &
   Omit<Step, 'at'> & {
@@ -36,6 +55,8 @@ export type Job = Metadata &
     source: string
     updated: string | null
     origin: boolean | null
+    tags: Tags | null
+    origin_tags: Tags | null
     recommendation: string | null
     candidates: Candidate[]
     album_id: number | null

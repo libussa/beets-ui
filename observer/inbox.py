@@ -10,11 +10,23 @@ from functools import wraps
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import yaml
 from beets import plugins, ui
 from beets.importer import DuplicateAction
 from beets.library import Item
+from beets.util import get_most_common_tags
 
 FEED = Path(os.getenv("BEETS_UI_FEED", "/config/inbox"))
+# Only these origin.yaml fields leave the host. The file can hold private links.
+ORIGIN = {
+    "artist": ("Artist", "Main artists"),
+    "title": ("Name",),
+    "year": ("Edition year", "Original year"),
+    "label": ("Record label", "Original release label"),
+    "catalog": ("Catalog number", "Original catalog number"),
+    "media": ("Media",),
+    "edition": ("Edition",),
+}
 
 
 def publish(name, data):
@@ -57,6 +69,46 @@ def metadata(tags, items):
     }
 
 
+def edition(info):
+    """Album fields shared by file tags and provider releases."""
+    return {
+        "artist": info.artist or None,
+        "title": info.album or None,
+        "year": info.year or None,
+        "country": info.country or None,
+        "label": info.label or None,
+        "catalog": info.catalognum or None,
+        "media": info.media or None,
+        "edition": info.albumdisambig or None,
+    }
+
+
+def origin_tags(folder):
+    try:
+        # Keep scalars as written. Typed loading turns catalog number 0042 into 34
+        # and raises on an impossible date in a field we never read.
+        data = yaml.load((folder / "origin.yaml").read_bytes(), yaml.BaseLoader)
+    except (OSError, yaml.YAMLError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    tags = {
+        field: next(
+            (
+                value
+                for key in keys
+                if isinstance(value := data.get(key), str)
+                and value not in ("", "null", "~")
+            ),
+            None,
+        )
+        for field, keys in ORIGIN.items()
+    }
+    year = tags["year"] or ""
+    tags["year"] = int(year) or None if year.isdecimal() else None
+    return tags
+
+
 def source_data(folder, items):
     digest = hashlib.sha256()
     for path in sorted([item.filepath for item in items] + [folder / "origin.yaml"]):
@@ -86,6 +138,8 @@ def source_data(folder, items):
         fingerprint=digest.hexdigest(),
         origin=(folder / "origin.yaml").is_file(),
         artwork=cover(art),
+        tags=edition(get_most_common_tags(items)),
+        origin_tags=origin_tags(folder),
     )
 
 
@@ -95,26 +149,43 @@ def release_id(info):
 
 def candidate(match):
     info = match.info
+    url = info.data_url or ""
     return {
+        **edition(info),
         "artist": info.artist or "",
         "title": info.album or "",
         "release_id": release_id(info),
+        "provider": info.data_source,
+        "url": url if url.startswith("https://") else None,
         "distance": float(match.distance),
-        "year": info.year,
-        "country": info.country,
-        "label": info.label,
-        "catalog": info.catalognum,
         "tracks": len(info.tracks),
-        "penalties": list(dict(match.distance.items())),
+        "penalties": [
+            {"name": name, "weight": weight} for name, weight in match.distance.items()
+        ],
         "mapping": [
             {
-                "file": item.filepath.name,
-                "title": item.title,
-                "target": track.title,
-                "index": track.index,
+                **source_track(item),
+                **release_track(track),
+                "penalties": list(match.distance.tracks[track].keys()),
             }
             for item, track in match.mapping.items()
         ],
+        "missing": [release_track(track) for track in match.extra_tracks],
+        "extra": [source_track(item) for item in match.extra_items],
+    }
+
+
+def source_track(item):
+    return {"file": item.filepath.name, "title": item.title, "length": item.length}
+
+
+def release_track(track):
+    return {
+        "target": track.title,
+        "target_length": track.length,
+        "index": track.index,  # Across all discs
+        "medium": track.medium,
+        "medium_index": track.medium_index,
     }
 
 
@@ -182,7 +253,9 @@ class InboxPlugin(plugins.BeetsPlugin):
                 or job["history"][-1]["status"] not in ("waiting", "queued")
             ):
                 job = {"id": uuid4().hex, "source": str(folder), "history": []}
-            job.update(source_data(folder, task.items))
+            # Another plugin may already have replaced the tags on task.items.
+            items = [Item.from_path(item.path) for item in task.items]
+            job.update(source_data(folder, items))
             self.pending[task] = job
             self.errors.active[task] = False
             emit(job, "matching", None if job["origin"] else "missing_origin")

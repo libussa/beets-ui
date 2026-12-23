@@ -12,8 +12,8 @@ from synthetic import other, release, source, strong, weak
 config = Path("/config")
 assert not any(config.iterdir())
 (config / "config.yaml").write_text("""
-pluginpath: [/proof,/observer]
-plugins: musicbrainz offline inbox
+pluginpath: [/proof,/observer,/config/plugins]
+plugins: musicbrainz rewrite offline inbox
 library: /config/test.db
 directory: /music
 threaded: no
@@ -21,6 +21,17 @@ import:
   copy: yes
   duplicate_action: skip
 """)
+longer = release("Wish")
+longer["tracks"].append(
+    {
+        "title": "Star",
+        "track_id": "star",
+        "index": 3,
+        "medium": 2,
+        "medium_index": 1,
+        "length": 9,
+    }
+)
 (config / "catalog.json").write_text(
     json.dumps(
         {
@@ -33,14 +44,33 @@ import:
             },
             "releases": {
                 weak: release("Cloud"),
-                other: release("Wish"),
+                other: longer,
                 strong: release("Exact"),
             },
         }
     )
 )
+# Loaded before the observer, like an origin plugin that corrects search tags.
+(config / "plugins").mkdir()
+(config / "plugins/rewrite.py").write_text("""
+from beets.plugins import BeetsPlugin
+class Rewrite(BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.register_listener("import_task_start", self.start)
+    def start(self, session, task):
+        for item in task.items:
+            item.label = "Rewritten"
+""")
 for name in ("Weak", "Exact", "Absent", "Outage"):
     source(name)
+# Three files. One candidate has two tracks, the other has three.
+shutil.copy("/downloads/Weak/2.flac", "/downloads/Weak/3.flac")
+Path("/downloads/Weak/origin.yaml").write_text(
+    "Name: Weak\nEdition year: 2001\nCatalog number: 0042\n"
+    "Edition: null\nUploaded: 2020-02-30\nPermalink: private\n"
+)
+Path("/downloads/Absent/origin.yaml").write_text("Name: [broken")
 shutil.copytree("/downloads/Exact", "/downloads/Duplicate")
 report = [sys.executable, "/observer/inbox.py"]
 attempt = subprocess.check_output(
@@ -86,6 +116,24 @@ assert [s["status"] for s in jobs["Weak"]["history"]] == [
 ]
 assert jobs["Weak"]["history"][-1]["reason"] == "weak"
 assert len(jobs["Weak"]["candidates"]) == 2
+assert jobs["Weak"]["tags"]["title"] == "Weak" and jobs["Weak"]["tags"]["label"] is None
+origin = {k: v for k, v in jobs["Weak"]["origin_tags"].items() if v}
+assert origin == {"title": "Weak", "year": 2001, "catalog": "0042"}
+assert "private" not in json.dumps(jobs["Weak"])
+assert jobs["Absent"]["origin"] and jobs["Absent"]["origin_tags"] is None
+for match in jobs["Weak"]["candidates"]:
+    assert match["provider"] == "MusicBrainz"
+    assert abs(sum(p["weight"] for p in match["penalties"]) - match["distance"]) < 1e-9
+    paired = {(t["length"], t["target_length"]) for t in match["mapping"]}
+    if match["release_id"] == weak:
+        assert paired == {(1.0, 1)} and len(match["mapping"]) == 2
+        assert [t["length"] for t in match["extra"]] == [1.0] and not match["missing"]
+    else:
+        assert paired == {(1.0, 1), (1.0, 9)} and not match["extra"]
+        [star] = [t for t in match["mapping"] if t["target"] == "Star"]
+        assert (star["index"], star["medium"], star["medium_index"]) == (3, 2, 1)
+[match] = jobs["Exact"]["candidates"]
+assert not match["missing"] and not match["extra"]
 assert jobs["Outage"]["history"][-1]["status"] == "failed"
 assert jobs["Outage"]["history"][-1]["reason"] == "provider_failure"
 assert jobs["Absent"]["history"][-1]["reason"] == "empty_results"

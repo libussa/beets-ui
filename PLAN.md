@@ -7,9 +7,9 @@ jobs.
 
 **Status** — Milestone 1 and read-only v0.1 passed on the local bench.
 See the [run instructions](README.md), [observer notes](backend/README.md)
-and [proof results](proof/README.md). The next milestone is
-[v0.2 — Resolve imports](#v02--resolve-imports). No live integration has
-been deployed.
+and [proof results](proof/README.md). [v0.2 — Resolve imports](#v02--resolve-imports)
+is in progress. Its read-only comparison is done. The command path and all
+actions remain. No live integration has been deployed.
 
 ## Milestone 1 — Prove the Beets integration
 
@@ -128,6 +128,13 @@ duplicates before v0.2 enables actions.
   policy change requires separate explicit approval.
 
 ### v0.2 — Resolve imports
+
+**Done** — Comparison of file tags, origin metadata and candidates, with
+weighted penalties, track mapping, provider links and MusicBrainz searches.
+Discogs results have only been exercised with demo data.
+
+**Next** — Design the command path, then accept a reviewed release through
+it. Everything below that changes the library depends on that worker.
 
 - Compare source tags and origin metadata with ranked candidates. Highlight
   track mapping, durations, missing tracks, year, country, label, catalog

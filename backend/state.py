@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     FiniteFloat,
     PositiveInt,
+    field_validator,
     model_validator,
 )
 
@@ -43,17 +44,55 @@ class Album(Metadata):
     release_id: str | None = None
 
 
-class Candidate(BaseModel):
-    artist: str = ""
-    title: str = ""
-    release_id: str | None = None
-    distance: FiniteFloat
+class Tags(BaseModel):
+    artist: str | None = None
+    title: str | None = None
     year: int | None = None
     country: str | None = None
     label: str | None = None
     catalog: str | None = None
-    tracks: int | None = None
+    media: str | None = None
+    edition: str | None = None
+
+
+class Penalty(BaseModel):
+    name: str
+    weight: FiniteFloat | None = None
+
+
+class Track(BaseModel):
+    """A source file, a release track, or both when Beets paired them."""
+
+    file: str | None = None
+    title: str | None = None
+    length: FiniteFloat | None = None
+    target: str | None = None
+    target_length: FiniteFloat | None = None
+    index: int | None = None
+    medium: int | None = None
+    medium_index: int | None = None
     penalties: list[str] = []
+
+
+class Candidate(Tags):
+    artist: str = ""
+    title: str = ""
+    release_id: str | None = None
+    provider: str | None = None
+    url: str | None = Field(default=None, pattern=r"^https://")
+    distance: FiniteFloat
+    tracks: int | None = None
+    penalties: list[Penalty] = []
+    mapping: list[Track] = []
+    # None in reports that predate these fields. An empty list is a finding.
+    missing: list[Track] | None = None
+    extra: list[Track] | None = None
+
+    @field_validator("penalties", mode="before")
+    @classmethod
+    def accept_names(cls, value):
+        # v0.1 reports listed the names alone.
+        return [{"name": p} if isinstance(p, str) else p for p in value]
 
 
 class Step(BaseModel):
@@ -67,6 +106,8 @@ class Job(Metadata):
     source: str
     fingerprint: str | None = None
     origin: bool | None = None
+    tags: Tags | None = None
+    origin_tags: Tags | None = None
     recommendation: str | None = None
     candidates: list[Candidate] = []
     release_id: str | None = None

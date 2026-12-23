@@ -32,8 +32,12 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
 
 - **Inbox** shows the latest attempt for each source. Open an album to
   inspect the outcome, source, timeline and available candidates. Percentages
-  show similarity derived from Beets distance. Expand a release to see its
-  differences and MusicBrainz link when available.
+  show similarity derived from Beets distance. Expand a release to compare
+  it with the file tags and origin metadata, see how many points each
+  difference costs, and check matched, missing and extra tracks. Highlighted
+  rows are the fields Beets penalized. It scores the tags used for matching,
+  which can include origin values and your configured preferences. Links open the release page or a
+  prefilled MusicBrainz search.
 - **Activity** retains earlier attempts and successful imports. Filter by
   status or press `/` to search. Open the header indicator for feed errors
   and the last observed import and snapshot times. A connected browser

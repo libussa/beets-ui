@@ -17,6 +17,7 @@ import {
   SkipForward,
   X,
 } from 'lucide-react'
+import { Comparison, SearchLinks } from './Compare'
 import { type Album, type Candidate, type Job, labels, summary, timestamp, title } from './data'
 
 const icons = {
@@ -103,9 +104,15 @@ export function Release({ id }: { id: string | null }) {
     )
   )
 }
-function Match({ match }: { match: Candidate }) {
+function Match({ job, match }: { job: Job; match: Candidate }) {
   const similarity = Math.max(0, 100 * (1 - match.distance))
-  const fields = [match.year, match.country, match.label, match.tracks && match.tracks + ' tracks']
+  const fields = [
+    match.year,
+    match.country,
+    match.label,
+    match.edition,
+    match.tracks && match.tracks + ' tracks',
+  ]
   return (
     <details className="match">
       <summary>
@@ -121,10 +128,14 @@ function Match({ match }: { match: Candidate }) {
       <div className="match-data">
         <p>{[match.artist, match.catalog].filter(Boolean).join(' · ')}</p>
         <p>Distance {match.distance.toFixed(4)}</p>
-        {match.penalties.length > 0 && (
-          <p>Differences — {match.penalties.map((x) => x.replaceAll('_', ' ')).join(', ')}</p>
+        <Comparison job={job} match={match} />
+        {match.url && !match.release_id ? (
+          <a className="release" href={match.url} target="_blank" rel="noreferrer">
+            {match.provider || 'Release page'} <ExternalLink size={13} />
+          </a>
+        ) : (
+          <Release id={match.release_id} />
         )}
-        <Release id={match.release_id} />
       </div>
     </details>
   )
@@ -143,6 +154,7 @@ export function JobDetails({ job, close }: { job: Job; close: () => void }) {
         {job.duplicates.length > 0 && <p>Library IDs {job.duplicates.join(', ')}</p>}
         {job.album_id && <span>Album #{job.album_id}</span>}
         <Release id={job.release_id} />
+        {job.status === 'needs_review' && <SearchLinks job={job} />}
       </section>
       {job.candidates.length > 0 && (
         <section className="matches">
@@ -150,7 +162,7 @@ export function JobDetails({ job, close }: { job: Job; close: () => void }) {
             Candidates <span className="total">{job.candidates.length}</span>
           </h3>
           {job.candidates.map((match, index) => (
-            <Match match={match} key={index} />
+            <Match job={job} match={match} key={index} />
           ))}
         </section>
       )}

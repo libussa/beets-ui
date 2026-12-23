@@ -53,6 +53,12 @@ approval.
 
 The plugin observes matching and choice. It records source tags, the
 presence of origin.yaml, ranked candidates, track mappings and penalties.
+File tags are read again from disk, because a plugin such as originquery
+can replace the in-memory tags before matching. Origin values come from a
+fixed list of album fields. Nothing else in origin.yaml is reported, and
+an unreadable file counts as present with no values. Each penalty carries
+its share of the distance, so the shares add up to the total. Reports
+from v0.1 stay readable and leave the missing comparison data unknown.
 The file signature uses audio and origin filenames, sizes and modification
 times. It is a change hint, unsuitable for authorizing actions. Only an
 `album_imported` callback with its own task's album supplies a receipt.

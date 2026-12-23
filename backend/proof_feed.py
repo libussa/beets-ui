@@ -43,8 +43,16 @@ def convert(lines):
                         "release_id": c["release"],
                         "distance": c["distance"],
                         "tracks": len(c["mapping"]) + len(c["missing_tracks"]),
-                        "penalties": list(c["penalties"]),
-                        "mapping": c["mapping"],
+                        "penalties": [
+                            {"name": name, "weight": weight}
+                            for name, weight in c["penalties"].items()
+                        ],
+                        "mapping": [
+                            {**m, "penalties": list(m["penalties"])}
+                            for m in c["mapping"]
+                        ],
+                        "missing": [{"index": n} for n in c["missing_tracks"]],
+                        "extra": [{"file": name} for name in c["extra_files"]],
                     }
                     for c in event["candidates"]
                 ],

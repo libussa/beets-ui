@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from .state import Album, Candidate, Job, Snapshot, Step, state
+from .state import Album, Candidate, Job, Snapshot, Step, Tags, Track, state
 
 RECORDS = [
     ("Mira Vale", "Soft Geometry"),
@@ -21,6 +21,59 @@ RECORDS = [
     ("Milo West", "Small Hours"),
     ("Echo Civic", "Stations"),
 ]
+
+
+TITLES = [
+    "Threshold",
+    "Contour",
+    "Plain Air",
+    "Second Shape",
+    "Lantern",
+    "Undertow",
+    "Folding",
+    "Interval",
+    "Glasshouse",
+    "Afterimage",
+    "Outline",
+    "Quiet Angle",
+    "Return",
+]
+
+
+def tracks(files, total, changed=(), disc=13):
+    """Pair files with a release in order. Leftovers are missing or extra."""
+    source = [
+        {"file": f"{n:02} {t}.flac", "title": t, "length": 171 + n * 17 % 90}
+        for n, t in enumerate(TITLES[:files], 1)
+    ]
+    release = [
+        {
+            "index": n,
+            "medium": 1 + (n - 1) // disc,
+            "medium_index": 1 + (n - 1) % disc,
+            "target": t,
+            "target_length": 172 + n * 17 % 90,
+        }
+        for n, t in enumerate(TITLES[:total], 1)
+    ]
+    for n in changed:
+        release[n - 1]["target"] += " (Extended Version)"
+        release[n - 1]["target_length"] += 48
+    return {
+        "tracks": total,
+        "mapping": [
+            Track(
+                **s,
+                **r,
+                penalties=["track_length", "track_title"]
+                if r["index"] in changed
+                else [],
+            )
+            for s, r in zip(source, release)
+        ],
+        "missing": [Track(**r) for r in release[files:]],
+        "extra": [Track(**s) for s in source[total:]],
+    }
 
 
 def metadata(i):
@@ -67,6 +120,8 @@ def demo():
         )
 
     def match(i, distance, penalties, **edition):
+        if isinstance(penalties, dict):
+            penalties = [{"name": n, "weight": w} for n, w in penalties.items()]
         return Candidate(
             **{**metadata(i), **edition}, distance=distance, penalties=penalties
         )
@@ -77,35 +132,58 @@ def demo():
         "needs_review",
         "weak",
         recommendation="medium",
+        tags=Tags(artist="Mira Vale", title="Soft Geometry", year=2024, country="US"),
+        origin_tags=Tags(
+            artist="Mira Vale",
+            title="Soft Geometry",
+            year=2024,
+            label="Still Forms",
+            catalog="SF-024",
+            media="CD",
+        ),
         candidates=[
             match(
                 1,
                 0.163,
-                ["year", "country", "tracks"],
+                {"tracks": 0.063, "year": 0.06, "country": 0.04},
                 year=2023,
                 country="GB",
                 label="Still Forms",
                 catalog="SF-024",
+                media="CD",
+                provider="MusicBrainz",
+                **tracks(10, 10, changed=[4]),
             ),
             match(
                 1,
                 0.202,
-                ["album", "missing_tracks"],
+                {"missing_tracks": 0.122, "album": 0.08},
                 title="Soft Geometry (Deluxe)",
                 country="US",
                 label="Still Forms",
                 catalog="SF-024D",
-                tracks=13,
+                media="CD",
+                edition="deluxe edition",
+                provider="MusicBrainz",
+                **tracks(10, 13, disc=10),
             ),
             match(
                 1,
                 0.284,
-                ["year", "tracks", "catalognum"],
+                {
+                    "year": 0.11,
+                    "tracks": 0.09,
+                    "catalognum": 0.054,
+                    "missing_tracks": 0.03,
+                },
                 year=2025,
                 country="JP",
                 label="Wave Room",
                 catalog="WR-106",
-                tracks=11,
+                media="CD",
+                provider="Discogs",
+                url="https://www.discogs.com/",
+                **tracks(10, 11, changed=[2, 7]),
             ),
         ],
     )
@@ -127,8 +205,16 @@ def demo():
         "needs_review",
         "weak",
         recommendation="low",
+        tags=Tags(artist="Glass Meridian", title="Night Transit", year=2025),
         candidates=[
-            match(6, 0.38, ["album", "tracks"], title="Night Transit EP", tracks=5)
+            match(
+                6,
+                0.38,
+                {"unmatched_tracks": 0.21, "album": 0.17},
+                title="Night Transit EP",
+                provider="MusicBrainz",
+                **tracks(10, 5),
+            )
         ],
     )
     add(7, 150, "needs_review", "historical_skip")
