@@ -41,6 +41,7 @@ const reasons: Record<string, string> = {
   duplicate: 'Already in the library',
   missing_origin: 'Missing origin.yaml',
   historical_skip: 'Previously skipped',
+  missed: 'Never imported',
   release_missing: 'Release unavailable',
   release_loaded: 'Release loaded, ready to review',
   source_missing: 'Source missing',
@@ -195,6 +196,9 @@ export function JobDetails({
         <Badge job={job} />
         {description(job) !== labels[job.status] && <span>{description(job)}</span>}
         {job.duplicates.length > 0 && !comparing && <p>Library IDs {job.duplicates.join(', ')}</p>}
+        {job.current && job.reason === 'missed' && (
+          <p>This download was found on disk, but no import of it was recorded. Match it to choose a release.</p>
+        )}
         {job.reason === 'partial_import' && (
           <p>
             Remove this album from Beets without deleting files, then try again. It can still point at the

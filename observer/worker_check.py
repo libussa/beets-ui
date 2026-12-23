@@ -50,6 +50,7 @@ parts = {
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
+    "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again"],
     "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
 part = sys.argv[1]
@@ -227,6 +228,9 @@ if part == "retries":
     releases[ids["Strong"]] = release("Strong")
 if part == "replace":
     catalog["search"]["Auto"] = []
+if part == "missed":
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("  downloads: [/downloads, /nowhere]\n  missed_minutes: 0.05\n")
 if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
@@ -239,7 +243,7 @@ if part == "as_is":
     settings = (config / "config.yaml").read_text()
     (config / "config.yaml").write_text(settings.replace("crash", "crash rewrite"))
 save()
-for name in names:
+for name in names[:1] if part == "missed" else names:
     source(name)
 if part == "as_is":
     for path in Path("/downloads/Same").glob("*.flac"):
@@ -299,9 +303,10 @@ if part in ("retries", "discs", "layouts"):
     subprocess.run(["beet", "import", "-q", "/downloads"], check=True)
 else:
     subprocess.run(
-        ["beet", "import", "-q", *[f"/downloads/{n}" for n in names]], check=True
+        ["beet", "import", "-q", *map(str, sorted(Path("/downloads").iterdir()))],
+        check=True,
     )
-    assert all(jobs(n)[-1]["content"] for n in names)
+    assert all(jobs(p.name)[-1]["content"] for p in Path("/downloads").iterdir())
 assert albums() == 0
 
 # No lock file or no token: refuse to start.
@@ -1029,6 +1034,102 @@ class LatePlugin(BeetsPlugin):
     shutil.rmtree("/downloads/Auto2")
 
 
+def missing():
+    """The downloads arrive below while no watcher runs. Only Seen came before."""
+    global worker
+    root = Path("/downloads")
+
+    def arrived(name, seconds=20):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if found := jobs(name):
+                return found[-1]
+            time.sleep(0.1)
+        return None
+
+    assert accept("Seen")[0] == "imported"
+    # None of these is a missed album.
+    (root / "Notes").mkdir()
+    (root / "Notes/readme.txt").write_text("no audio")
+    (root / "Broken").mkdir()
+    (root / "Broken/1.flac").write_bytes(b"damaged")
+    (root / "loose.flac").write_bytes((root / "Seen/1.flac").read_bytes())
+    (root / "Link").symlink_to(root / "Seen")
+
+    # The watcher is importing, so wait. It could have this one.
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        source("Alone")
+        assert not arrived("Alone", 7)
+    job = arrived("Alone")
+    assert job["history"][-1]["status"] == "needs_review"
+    assert job["history"][-1]["reason"] == "missed" and job["title"] == "Alone"
+    assert not job.get("content") and albums() == 1
+    assert post(job["id"], ids["Alone"]) == (409, "not_reviewable")
+
+    # Sibling discs are one album. Another copy names the album it resembles.
+    source("Pair")
+    for n in (1, 2):
+        (root / f"Pair CD{n}").mkdir()
+        (root / f"Pair/{n}.flac").rename(root / f"Pair CD{n}/{n}.flac")
+    (root / "Pair").rmdir()
+    catalog["search"] |= {"Pair CD1": [ids["Pair"]], "Again": [ids["Seen"]]}
+    save()
+    job = arrived("Pair CD1")
+    assert [Path(f).name for f in job["folders"]] == ["Pair CD1", "Pair CD2"]
+    shutil.copytree(root / "Seen", root / "Again")
+    for path in (root / "Again").glob("*.flac"):
+        tags = FLAC(path)
+        tags["musicbrainz_albumid"] = ids["Seen"]
+        tags.save()
+    job = arrived("Again")
+    assert job["history"][-1]["reason"] == "possible_match" and job["duplicates"]
+
+    # One that still grows is left alone, whatever its file times say.
+    source("Fresh")
+    for _ in range(12):
+        with (root / "Fresh/log.txt").open("a") as log:
+            log.write("more")
+        os.utime(root / "Fresh/log.txt", (1, 1))
+        (root / "Fresh/part").touch()
+        (root / "Fresh/part").unlink()
+        time.sleep(0.5)
+        assert not jobs("Fresh")
+    assert arrived("Fresh")
+
+    # Beets took this one without a report, so only its history knows.
+    (config / "plain.yaml").write_text(
+        "plugins: musicbrainz offline\n"
+        "import: {quiet_fallback: asis, move: no, copy: yes, delete: no}\n"
+    )
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        source("Busy")
+        subprocess.run(
+            ["beet", "-c", "/config/plain.yaml", "import", "-q", "/downloads/Busy"],
+            check=True,
+        )
+    assert not arrived("Busy", 8) and albums() == 2
+
+    # Reported once, also after a restart. Then it is matched like any other.
+    worker.kill()
+    worker.wait()
+    worker = start()
+    time.sleep(5)
+    names = ("Seen", "Alone", "Pair CD1", "Pair CD2", "Again", "Fresh")
+    assert [len(jobs(name)) for name in names] == [2, 1, 1, 0, 1, 1]
+    for name in ("Notes", "Broken", "Link", "downloads", "loose.flac"):
+        assert not jobs(name)
+    status, reason, _ = retry(jobs("Alone")[-1]["id"])
+    assert (status, reason) == ("needs_review", "weak")
+    assert accept("Alone")[0] == "imported" and albums() == 3
+    for path in root.iterdir():
+        if path.name != "Seen":
+            path.unlink() if path.is_symlink() or path.is_file() else shutil.rmtree(
+                path
+            )
+
+
 def lone(disc, *options):
     """What a watcher reports when it takes one disc at a time."""
     subprocess.run(
@@ -1237,6 +1338,7 @@ worker = start()
     "library": browsing,
     "delete": deletion,
     "replace": replacing,
+    "missed": missing,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0

@@ -226,6 +226,10 @@ recoverable original.
 
 ### v0.5 — Automate and recover
 
+**Started** — The worker reports downloads that landed while the watcher or
+Beets was stopped, for review and never for import. The watcher stays as it
+is. The rest is open.
+
 Consider moving watching into the worker only after proving parity with the
 current settle time, origin timeout and locking. Use a single active watcher.
 Add reconciliation for missed events, pause/resume, stalled job reporting,

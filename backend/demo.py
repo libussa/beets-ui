@@ -360,7 +360,7 @@ def demo():
                         status=status,
                         reason={
                             "waiting": "missing_origin",
-                            "needs_review": "weak",
+                            "needs_review": "missed",
                         }.get(status),
                     )
                 ],

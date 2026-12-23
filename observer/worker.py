@@ -32,7 +32,7 @@ from beets.importer import Action, DuplicateAction, ImportAbortError, ImportSess
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
-from beetsplug import library, removal
+from beetsplug import library, missed, removal
 from beetsplug.inbox import (
     AUDIO,
     FEED,
@@ -410,9 +410,11 @@ def lookup_failed(job):
 
 
 class Worker:
-    def __init__(self, lib, lock, delays=()):
+    def __init__(self, lib, lock, delays=(), downloads=(), age=3600):
         self.lib = lib
         self.lock = lock
+        self.downloads = downloads
+        self.age = age  # Seconds without a change before a download counts
         self.delays = [timedelta(minutes=minutes) for minutes in delays]
         self.paused = 0  # No automatic retry before this time
         self.stopping = False
@@ -579,6 +581,39 @@ class Worker:
                 pass
         return None
 
+    def look(self):
+        """Report downloads that neither the watcher nor the user brought in."""
+
+        def known():
+            reported = {f for job in [*attempts(), *skips()] for f in covers(job)}
+            return reported | missed.imported()
+
+        found = list(missed.find(self.downloads, known(), self.age))
+        if not found:
+            return
+        albums = list(self.lib.albums())
+        reports = [missed.describe(albums, *download) for download in found]
+        with open(self.lock, "rb") as file:
+            # An import that is running may have one of these.
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.deciding:
+                taken = known()
+                for job in filter(None, reports):
+                    if not taken & covers(job):
+                        missed.report(job)
+
+    def watch(self):
+        """Look at the start, then as often as a download needs to settle."""
+        while not self.stopping:
+            wait = self.age
+            try:
+                self.look()
+            except BlockingIOError:
+                wait = min(60, self.age)
+            except Exception as error:  # noqa: BLE001
+                log.warning(f"Could not look for downloads ({type(error).__name__})")
+            time.sleep(wait)
+
     @contextmanager
     def locked(self):
         """Wait for the lock shared with the watcher. Yields None when stopping."""
@@ -735,6 +770,9 @@ class WorkerPlugin(plugins.BeetsPlugin):
                 "lock": None,
                 # Waits before each automatic retry of a failed lookup
                 "retry_minutes": [10, 60, 360, 1440],
+                # Where to look for downloads that were never imported
+                "downloads": [],
+                "missed_minutes": 60,
             }
         )
         self.register_listener("import_task_created", self.created)
@@ -771,11 +809,20 @@ class WorkerPlugin(plugins.BeetsPlugin):
         lock = self.config["lock"].get() and self.config["lock"].as_filename()
         if not lock or not os.path.isfile(lock):
             raise ui.UserError("Set worker.lock to the watcher's existing lock file")
-        worker = Worker(lib, lock, self.config["retry_minutes"].get(list))
+        downloads = self.config["downloads"].as_str_seq()
+        if not all(map(os.path.isabs, downloads)):
+            raise ui.UserError("Use absolute paths in worker.downloads")
+        age = 60 * self.config["missed_minutes"].as_number()
+        if age <= 0:
+            raise ui.UserError("Set worker.missed_minutes above 0")
+        delays = self.config["retry_minutes"].get(list)
+        worker = Worker(lib, lock, delays, downloads, age)
         address = (self.config["host"].as_str(), self.config["port"].get(int))
         with ThreadingHTTPServer(address, handler(worker, token)) as server:
             signal.signal(signal.SIGTERM, worker.stop)
             signal.signal(signal.SIGINT, worker.stop)
             threading.Thread(target=server.serve_forever, daemon=True).start()
+            if downloads:
+                threading.Thread(target=worker.watch, daemon=True).start()
             worker.work()
             server.shutdown()

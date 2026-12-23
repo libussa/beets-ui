@@ -211,6 +211,32 @@ stay in the music directory.
 beet remove -a id:ALBUM_ID
 ```
 
+## Find missed downloads
+
+A watcher that only reacts to new folders loses those that land while it is
+stopped. Name the download folders, as Beets sees them, to look for them.
+This is off by default.
+
+```yaml
+worker:
+  downloads: [/downloads]
+  missed_minutes: 60
+```
+
+The worker looks when it starts and then every `missed_minutes`. It reports
+an album folder that has not changed for that long, unless a report, a
+historical skip or Beets' incremental history already names it. Set it longer
+than the watcher takes to start an import. The check reads folders and tags,
+never imports, and reports nothing while an import runs.
+
+These wait in the inbox as `missed`, or as `possible_match` with albums of
+the same release, or the same artist and title. Match them to continue.
+Without incremental history or a snapshot of old skips, the first run also
+reports everything imported or skipped before the observer.
+
+[missed.py](../observer/missed.py) groups discs like Beets, and leaves out
+links and loose files in the download folder itself.
+
 ## Keep or replace a duplicate
 
 Importing a reported duplicate needs an answer about the album already in

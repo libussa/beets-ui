@@ -496,6 +496,20 @@ class InboxPlugin(plugins.BeetsPlugin):
         publish("library.json", {"at": now(), "albums": recent, "skips": skips})
 
 
+def lookalikes(albums, job, item):
+    """Albums in the library that a source may already be."""
+    return [
+        a.id
+        for a in albums
+        if (a.mb_albumid and a.mb_albumid == item.mb_albumid)
+        or (
+            a.album
+            and a.albumartist
+            and (a.albumartist, a.album) == (job["artist"], job["title"])
+        )
+    ]
+
+
 def historical(log, root, albums):
     # A prior skip says nothing about a later import, or whether the files changed.
     root = root.resolve()
@@ -531,17 +545,7 @@ def historical(log, root, albums):
             ]
             if items:
                 job.update(source_data([path], items))
-                matches = [
-                    a.id
-                    for a in albums
-                    if (a.mb_albumid and a.mb_albumid == items[0].mb_albumid)
-                    or (
-                        a.album
-                        and a.albumartist
-                        and (a.albumartist, a.album) == (job["artist"], job["title"])
-                    )
-                ]
-                if matches:
+                if matches := lookalikes(albums, job, items[0]):
                     reason = "possible_match"
                     job["duplicates"] = matches
         job["history"] = [{"status": "needs_review", "reason": reason}]

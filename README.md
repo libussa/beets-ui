@@ -78,6 +78,10 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   is not touched. Logs and other files that Beets does not track stay, and
   are listed with the result. **Activity** keeps a list of deletions.
 
+A **missed download** is one that landed while the watcher or Beets was
+stopped. The worker can look for them and put them in the inbox to match and
+review. It never imports them by itself.
+
 A **duplicate** can be compared with the album in the library: format, bit
 depth, sample rate, size, tracks and edition. Keep the existing album, keep
 both, replace the old one, or defer. Replacing deletes the old album from
