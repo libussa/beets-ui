@@ -5,12 +5,12 @@ UI deployment**. A second library gets a separate deployment, worker and state.
 Do not build a library selector, shared multi-library database or cross-library
 jobs.
 
-**Status** — Milestone 1 and read-only v0.1 passed on the local bench.
-See the [run instructions](README.md), [observer notes](backend/README.md)
-and [proof results](proof/README.md). v0.2 and
-[v0.2.1](#v021--integrate-and-validate) are complete there too.
-[v0.3](#v03--browse-and-delete-first-complete-release) followed. No live
-integration has been deployed.
+**Status** — Everything up to v0.5 and the four features of
+[v1.0](#v10--maintain-one-library) are built, tested on the local bench and
+installed on the live server since December 2026. What is left for v1.0 is
+listed there: use it on real albums, restore a backup once, and package the
+plugins. See the [run instructions](README.md), [observer and worker
+notes](backend/README.md) and [proof results](proof/README.md).
 
 ## Milestone 1 — Prove the Beets integration
 
@@ -164,7 +164,7 @@ of running unexpectedly later. Outcomes return through the report feed.
 
 ### v0.2.1 — Integrate and validate
 
-**Done on the bench** — Ignore and defer also hold back the worker's
+**Done** — Ignore and defer also hold back the worker's
 automatic lookups. v0.3 can set aside a deleted album's source the same way.
 
 The stock Beets container ran the worker as a service beside `web`, with the
@@ -182,7 +182,7 @@ only been exercised with demo data.
 
 ### v0.3 — Browse and delete (first complete release)
 
-**Done on the bench** — The library view with covers and list, search, a
+**Done** — The library view with covers and list, search, a
 format filter and recent additions first. Album details with tracks,
 quality, size, folders and links to and from the import. It replaces the
 separate view of recent additions.
@@ -207,7 +207,7 @@ files such as logs are reported, not deleted.
 
 ### v0.4 — Compare duplicates
 
-**Done on the bench** — A duplicate is shown beside the album in the
+**Done** — A duplicate is shown beside the album in the
 library, with its quality, tracks, edition, size and date. Keep the
 existing album, keep both, replace it, or defer. A replacement deletes the
 old album only after the new files are checked,
@@ -227,11 +227,12 @@ recoverable original.
 
 ### v0.5 — Automate and recover
 
-**Done on the bench, except watching** — The worker reports downloads that
+**Done, except watching** — The worker reports downloads that
 landed while the watcher or Beets was stopped, for review and never for
 import. It settles imports that died without a result. All albums that were
 never matched can be matched at once. Undoing an import means deleting its
-album, which keeps the download and lets it be matched again.
+album, which keeps the download and lets it be matched again. The UI warns
+about an import that has not reported for 30 minutes, and leaves it alone.
 
 Imports can be paused, which makes the watcher wait on its own lock. Ignored
 albums can be brought back together. There is no trash, by choice, so a
@@ -248,15 +249,15 @@ locking. Use a single active watcher.
 Keep maintenance scans read-only until the user chooses an action. In this
 order:
 
-1. **Library check** — **Done on the bench.** One scan for incomplete releases, missing files,
-   missing covers and files that the library does not use.
-2. **Duplicate groups** — **Done on the bench.** Find albums that are in the library more than
-   once. Reuse the comparison from v0.4.
-3. **Repairs** — **Done on the bench.** Fetch a cover, or bring back missing tracks and files, for
-   the albums the user chooses.
-4. **Metadata refresh and retagging** — **Done on the bench.** Preview every change first, for
-   one album at a time. This rewrites files that are already in the library,
-   so it comes last.
+1. **Library check** — **Done.** One scan for incomplete releases, missing
+   files, missing covers and files that the library does not use.
+2. **Duplicate groups** — **Done.** Find albums that are in the library more
+   than once. Reuse the comparison from v0.4.
+3. **Repairs** — **Done.** Fetch a cover, or bring back missing tracks and
+   files, for the albums the user chooses.
+4. **Metadata refresh and retagging** — **Done.** Preview every change first,
+   for one album at a time. This rewrites files that are already in the
+   library, so it comes last.
 
 Before calling it v1.0, also:
 
@@ -272,13 +273,13 @@ of v1.0. Moving watching into the worker stays postponed.
 - **Listening backlog** — Show recent additions with Keep, Delete and Decide
   later. Reuse normal delete confirmation. Optionally use scrobbling history
   to distinguish unplayed albums from those already heard.
-- **Import provenance** — **Done on the bench** for imports from now on, with
+- **Import provenance** — **Done** for imports from now on, with
   album tags before and after. Track titles come from the chosen release,
   not from the files after the import. Show source directory, available download and import
   dates, original tags, selected release, automatic or manual decision and
   before/after metadata. Collect the evidence from v0.1 onward. Label missing
   historical information as unknown.
-- **Explain the match** — **Done on the bench.** Show significant differences alongside similarity,
+- **Explain the match** — **Done.** Show significant differences alongside similarity,
   including title, artist, duration, year, country and catalog number. Keep
   raw Beets evidence available for investigation.
 - **Keyboard review** — J/K for next/previous, 1–9 for candidates, Enter for
