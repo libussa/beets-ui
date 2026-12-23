@@ -202,6 +202,20 @@ li small { font-size:12px }
 .toolbar h1 .total { font-size:13px; letter-spacing:0; vertical-align:middle }
 .layout { display:flex; border:1px solid var(--edge); border-radius:8px; padding:2px }
 .layout .icon[aria-pressed=true] { color:var(--accent); background:var(--raised) }
+a.tool { border:1px solid var(--edge); border-radius:8px; width:39px; height:39px }
+.toolbar .action { margin:0; height:39px }
+.toolbar h1 + .action { margin-left:auto }
+.scanned[role=status] { padding:0 0 18px; text-align:left; font-size:13px; color:var(--muted) }
+.check { --pad:20px; margin-bottom:12px; overflow:hidden }
+.check > .note { padding:0 var(--pad) 14px }
+.check .albums { margin:0; border-top:1px solid var(--line) }
+.check .albums button { grid-template-columns:44px minmax(0,1fr) }
+.check .albums:empty { display:none }
+.identity .finding-note { color:var(--gold); white-space:normal }
+.stray { display:flex; gap:12px; padding:12px var(--pad); font-size:13px; color:var(--muted); overflow-wrap:anywhere }
+.stray + .stray { border-top:1px solid var(--line) }
+.stray strong { display:block; font-weight:550; color:var(--ink) }
+.stray small { display:block; margin-top:3px; text-align:left }
 .more-albums { margin:0 auto 45px }
 .more-albums.action { display:flex }
 .matches.tracks { padding-bottom:4px }
@@ -292,7 +306,7 @@ dialog .sleeve { padding-right:39px }
   .toolbar .search { flex:1 1 100% }
   .toolbar select { flex:auto; min-width:0; padding:0 4px }
   .toolbar h1 { flex:1; order:-2 }
-  .toolbar .layout { order:-1 }
+  .toolbar :is(.layout,.tool,.action) { order:-1 }
   .grid.small { grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px 10px }
   .grid.medium { grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 14px }
   .grid.large { grid-template-columns:minmax(0,1fr) }

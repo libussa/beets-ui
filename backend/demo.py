@@ -467,6 +467,48 @@ def details(albums, key):
     }
 
 
+def scan(albums):
+    def finding(album, missing=None, gone=(), art=None):
+        notes = missing and {"count": missing[0], "notes": [missing[1]]}
+        found = {"missing": notes, "gone": list(gone), "art": art}
+        return album.model_dump() | found
+
+    findings = [
+        finding(albums[0], gone=["04 Second Shape.flac"]),
+        finding(albums[2], missing=(3, "track 9, 11–12")),
+        finding(albums[4], missing=(1, "disc 2 track 5"), art="gone"),
+        finding(albums[5], art="none"),
+    ]
+    return {
+        "at": datetime.now(UTC),
+        "seconds": 2.0,
+        "albums": len(albums),
+        "tracks": sum(album.tracks for album in albums),
+        "findings": findings,
+        "loose": [],
+        "unknown": 1,
+        "folders": [
+            {
+                "folder": "Coast Signal/2023 Summer Haze",
+                "audio": 1,
+                "files": 1,
+                "size": 31_400_000,
+                "names": ["03 Plain Air.1.flac"],
+            },
+            {
+                "folder": "Old Rips/Unsorted",
+                "audio": 7,
+                "files": 9,
+                "size": 214_000_000,
+                "names": [f"{n:02}.mp3" for n in range(1, 6)],
+            },
+        ],
+        "more": 0,
+        "beside": 41,
+        "unreadable": 0,
+    }
+
+
 def delete(albums, key):
     found = details(albums, key)
     return found and Removal(

@@ -115,6 +115,23 @@ test('an album shows what its import changed', async ({ page }) => {
   await expect(album).toContainText('original tags and decision are unknown')
 })
 
+test('scan the library, then open an album from the findings', async ({ page }) => {
+  await page.goto('/#library')
+  await page.getByRole('link', { name: 'Library check' }).click()
+  await page.getByRole('button', { name: 'Scan now' }).click()
+  await expect(page.getByRole('button', { name: 'Scanning…' })).toBeDisabled()
+  await expect(page.getByRole('status')).toContainText('9 albums')
+  await page.getByText('Files outside the library').click()
+  await expect(page.getByText('7 audio files · 2 other files · 214.0 MB')).toBeVisible()
+  await page.getByText('Incomplete albums').click()
+  const row = page.getByRole('button', { name: /Missing track 9, 11–12/ })
+  await row.click()
+  await expect(page.getByRole('dialog')).toContainText('Album #')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/#library\/check$/)
+  await expect(row).toBeVisible()
+})
+
 test('covers start small, and the chosen size is remembered', async ({ page }) => {
   await page.goto('/#library')
   const width = async () => (await page.locator('.grid .cover').first().boundingBox())!.width
@@ -279,8 +296,7 @@ test('confirm a release, follow its import and report a stopped worker', async (
   await expect(confirm).toContainText('Nothing was imported')
   await page.unroute('**/accept')
   await confirm.getByRole('button', { name: 'Try again' }).click()
-  const status = page.getByRole('status')
-  await expect(status).toContainText('Soft Geometry')
+  const status = page.getByRole('status').filter({ hasText: 'Soft Geometry' })
   await expect(status).toContainText('Imported')
   await expect(page.getByRole('button', { name: /Soft Geometry/ })).toHaveCount(0)
   // Another provider's release has no accept action.

@@ -248,7 +248,7 @@ locking. Use a single active watcher.
 Keep maintenance scans read-only until the user chooses an action. In this
 order:
 
-1. **Library check** — One scan for incomplete releases, missing files,
+1. **Library check** — **Done on the bench.** One scan for incomplete releases, missing files,
    missing covers and files that the library does not use.
 2. **Duplicate groups** — Find albums that are in the library more than
    once. Reuse the comparison from v0.4.

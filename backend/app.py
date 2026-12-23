@@ -38,6 +38,7 @@ async def lifespan(app):
     if os.getenv("BEETS_UI_DEMO") == "1":
         *app.state.demo, app.state.decisions = demo.demo()
         app.state.removals = []
+        app.state.scan = {"running": False, "error": None, "result": None}
         app.state.data = state(*app.state.demo, demo=True)
         app.state.decide = partial(remember, app.state.decisions)
         app.state.revision = 1
@@ -274,6 +275,30 @@ async def browse(
     if app.state.data["demo"]:
         return demo.browse(app.state.demo[1].albums, **params)
     return (await read_library("albums", **params)).json()
+
+
+@app.get("/api/scan")
+async def read_scan():
+    """The last scan of the library, and whether one is running."""
+    if app.state.data["demo"]:
+        return app.state.scan
+    return (await read_library("scan")).json()
+
+
+@app.post("/api/scan", status_code=202, dependencies=[Depends(same_site)])
+async def scan():
+    if app.state.data["demo"]:
+        app.state.scan = {**app.state.scan, "running": True}
+        result = demo.scan(app.state.demo[1].albums)
+        done = {"running": False, "error": None, "result": result}
+        asyncio.get_running_loop().call_later(
+            2, partial(setattr, app.state, "scan", done)
+        )
+    elif not app.state.worker:
+        raise HTTPException(404, "actions_disabled")
+    else:
+        await call_worker("scan", {})
+    return {}
 
 
 @app.get("/api/library/{album}")

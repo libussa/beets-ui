@@ -26,7 +26,8 @@ type Page = keyof typeof pages
 const navIcons = { inbox: Inbox, activity: Activity, library: Disc3 }
 /** The page, and an album or import to open on it. */
 function pageFromHash(): { page: Page; item?: string } {
-  const [page, item] = location.hash.slice(1).split('/')
+  const [page, ...rest] = location.hash.slice(1).split('/')
+  const item = rest.join('/')
   return page === 'activity' || page === 'library' ? { page, item } : { page: 'inbox' }
 }
 function group(job: Job) {
@@ -367,7 +368,11 @@ function App() {
       )}
       {feed.data ? (
         page === 'library' ? (
-          <Library data={feed.data} album={Number(item) || undefined} />
+          <Library
+            data={feed.data}
+            album={Number(item?.replace('check/', '')) || undefined}
+            checking={!!item?.startsWith('check')}
+          />
         ) : (
           <Browser key={page + item} data={feed.data} page={page} item={item} />
         )

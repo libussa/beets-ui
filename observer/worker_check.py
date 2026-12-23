@@ -49,6 +49,7 @@ parts = {
     "discs": ["Siblings", "Cut"],
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
+    "scan": ["Good"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
     "missed": ["Seen", "Alone", "Pair", "Fresh", "Busy", "Again", "Dead", "Half"],
     "pause": ["Good", "Later"],
@@ -237,6 +238,9 @@ if part == "replace":
 if part == "missed":
     with (config / "config.yaml").open("a") as settings:
         settings.write("  downloads: [/downloads, /nowhere]\n  missed_minutes: 0.05\n")
+if part == "scan":
+    with (config / "config.yaml").open("a") as settings:
+        settings.write("  missed_minutes: 0.02\n")
 if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
@@ -774,6 +778,108 @@ def browsing():
     album.store()
     assert snapshot(config / "test.db") == before
     Path("/downloads/link").unlink()
+
+
+def scanning():
+    def look():
+        assert post(None, None, operation="scan") == (202, None)
+        for _ in range(100):
+            status, answer = get("scan")
+            assert status == 200
+            if not answer["running"]:
+                return answer
+            time.sleep(0.1)
+        raise AssertionError("The scan did not end")
+
+    def finding(title):
+        [found] = [a for a in answer["result"]["findings"] if a["title"] == title]
+        return found["missing"], found["gone"], found["art"]
+
+    assert get("scan")[1] == {"running": False, "error": None, "result": None}
+    assert accept("Good")[0] == "imported"
+    lib = Library(str(config / "test.db"), "/music")
+
+    def add(title, numbers, lose=(), **fields):
+        """Tracks given as (disc, track, total), with files unless lost."""
+        folder = Path("/music") / title
+        folder.mkdir()
+        items = []
+        for disc, track, total in numbers:
+            path = folder / f"{disc}-{track}.mp3"
+            if (disc, track) not in lose:
+                path.touch()
+            item = Item(albumartist="A", album=title, disc=disc, track=track)
+            item.update({"tracktotal": total, "path": os.fsencode(path), **fields})
+            items.append(item)
+        album = lib.add_album(items)
+        (folder / "cover.png").touch()
+        album.artpath = os.fsencode(folder / "cover.png")
+        album.store()
+        return album
+
+    add("Whole", [(1, 1, 2), (1, 2, 2)])
+    add("Through", [(1, 1, 3), (2, 2, 3), (2, 3, 3)], disctotal=2)
+    add("Gap", [(1, n, 7) for n in (1, 2, 6)])
+    add("Unnumbered", [(1, 0, 3), (1, 0, 3)])
+    add("Discs", [(1, 1, 1), (2, 1, 2)], disctotal=3)
+    add("Untold", [(1, 1, 0)])
+    add("Lost", [(1, 1, 2), (1, 2, 2)], lose=[(1, 2)])
+    bare = add("Bare", [(1, 1, 1)])
+    bare.artpath = b"/music/Bare/other.png"
+    bare.store()
+    lib.add(Item(title="Single", path=b"/music/single.mp3"))
+    # Beside an album, a log belongs there and a second copy does not.
+    for name in ("Whole/rip.log", "Whole/Scans/back.jpg", "Whole/1-1 (1).mp3"):
+        path = Path("/music", name)
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+    for name in ("Old/Album/1.mp3", "Old/Album/1.log", "Empty/art.jpg", ".x/1.mp3"):
+        path = Path("/music", name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"four")
+    # The same folder by another name holds no strays.
+    Path("/music/Linked").symlink_to("/music/Real")
+    Path("/music/Real").mkdir()
+    Path("/music/Real/1.mp3").touch()
+    linked = Item(albumartist="A", album="Linked", path=b"/music/Linked/1.mp3")
+    lib.add_album([linked])
+    time.sleep(1.5)
+    Path("/music/new.mp3").touch()  # Perhaps being imported
+    before = snapshot(config / "test.db", Path("/music"))
+    answer = look()
+    assert answer["error"] is None
+    result = answer["result"]
+    assert finding("Gap")[0] == {"count": 4, "notes": ["track 3–5, 7"]}
+    assert finding("Unnumbered")[0] == {"count": 1, "notes": ["1 of 3 tracks"]}
+    assert finding("Discs")[0] == {
+        "count": 1,
+        "notes": ["disc 2 track 2", "all of disc 3"],
+    }
+    assert finding("Lost") == (None, ["1-2.mp3"], None)
+    assert finding("Bare") == (None, [], "gone")
+    assert finding("dooG Unrelated") == (None, [], "none")
+    assert {a["title"] for a in result["findings"]} == {
+        *("Gap", "Unnumbered", "Discs", "Lost", "Bare", "Linked", "dooG Unrelated")
+    }
+    assert result["loose"] == ["single.mp3"] and result["unknown"] == 2
+    assert result["beside"] == 3 and result["albums"] == 10
+    assert [
+        (f["folder"], f["audio"], f["files"], f["size"]) for f in result["folders"]
+    ] == [
+        ("Old/Album", 1, 2, 8),
+        ("Whole", 1, 1, 0),
+        ("Empty", 0, 1, 4),
+    ]
+    assert snapshot(config / "test.db", Path("/music")) == before
+
+    # An empty disk is not a library of lost albums. The last result stays.
+    folders = list(Path("/music").iterdir())
+    for folder in folders:
+        folder.rename(Path("/music") / ("." + folder.name))
+    answer = look()
+    assert answer == {"running": False, "error": "music_unavailable", "result": result}
+    for folder in folders:
+        (Path("/music") / ("." + folder.name)).rename(folder)
 
 
 def delete(album, revision=None):
@@ -1489,6 +1595,7 @@ worker = start()
     "discs": siblings,
     "layouts": layouts,
     "library": browsing,
+    "scan": scanning,
     "delete": deletion,
     "replace": replacing,
     "missed": missing,

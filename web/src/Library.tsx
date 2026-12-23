@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, ChevronRight, FileMusic, Files, Grid2X2, List, Search, X } from 'lucide-react'
+import { AlertCircle, ChevronRight, FileMusic, Files, Grid2X2, List, ListChecks, Search, X } from 'lucide-react'
 import { type Album, type AlbumDetails, duration, type Job, megabytes, relative, type State, timestamp, title } from './data'
 import { Delete, Removed } from './Delete'
+import { Check } from './Check'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
 import { Provenance } from './Provenance'
@@ -23,7 +24,7 @@ async function read<T>(url: string, signal: AbortSignal): Promise<T> {
   return response.json()
 }
 
-export function Library({ data, album }: { data: State; album?: number }) {
+export function Library({ data, album, checking }: { data: State; album?: number; checking: boolean }) {
   const [query, setQuery] = useState('')
   const [order, setOrder] = useState<Order>('added')
   const [format, setFormat] = useState('')
@@ -101,6 +102,17 @@ export function Library({ data, album }: { data: State; album?: number }) {
     setSize(next)
     localStorage.setItem('covers', next)
   }
+  const opened = album && (
+    <Opened key={album} id={album} data={data} deleting={setDeleting} back={checking ? 'library/check' : 'library'} />
+  )
+  if (checking)
+    return (
+      <main className="wrap">
+        {removal && <Removed removal={removal} dismiss={() => setDeleting(undefined)} />}
+        <Check />
+        {opened}
+      </main>
+    )
   return (
     <main className="wrap">
       <div className="toolbar">
@@ -152,6 +164,11 @@ export function Library({ data, album }: { data: State; album?: number }) {
             <List size={17} />
           </button>
         </div>
+        {live && (
+          <a className="icon tool" href="#library/check" aria-label="Library check" title="Library check">
+            <ListChecks size={18} />
+          </a>
+        )}
       </div>
       {removal && <Removed removal={removal} dismiss={() => setDeleting(undefined)} />}
       {!live && (
@@ -188,7 +205,7 @@ export function Library({ data, album }: { data: State; album?: number }) {
           Show more
         </button>
       )}
-      {album && <Opened key={album} id={album} data={data} deleting={setDeleting} />}
+      {opened}
     </main>
   )
 }
@@ -210,11 +227,21 @@ function origin(jobs: Job[], album: Album) {
   return jobs.find((job) => job.album_id === album.id && Date.parse(job.updated || '') >= added - 1000)
 }
 
-function Opened({ id, data, deleting }: { id: number; data: State; deleting: (id: string) => void }) {
+function Opened({
+  id,
+  data,
+  deleting,
+  back,
+}: {
+  id: number
+  data: State
+  deleting: (id: string) => void
+  back: string
+}) {
   const [album, setAlbum] = useState<AlbumDetails>()
   const [failed, setFailed] = useState(0)
   const snapshot = data.albums.find((item) => item.id === id)
-  const close = () => (location.hash = 'library')
+  const close = () => (location.hash = back)
   useEffect(() => {
     if (!data.actions) return
     const request = new AbortController()

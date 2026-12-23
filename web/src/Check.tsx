@@ -1,0 +1,218 @@
+import { type ReactNode, useEffect, useState } from 'react'
+import { ArrowLeft, ChevronRight, CircleCheck, Folder, RefreshCw } from 'lucide-react'
+import { type Album, megabytes, relative, timestamp, title } from './data'
+import { Art } from './Details'
+
+const SHOWN = 100
+type Finding = Album & {
+  missing: { count: number; notes: string[] } | null
+  gone: string[]
+  art: 'none' | 'gone' | null
+}
+type Stray = { folder: string; audio: number; files: number; size: number; names: string[] }
+type Result = {
+  at: string
+  seconds: number
+  albums: number
+  tracks: number
+  findings: Finding[]
+  loose: string[]
+  unknown: number
+  folders: Stray[]
+  more: number
+  beside: number
+  unreadable: number
+}
+type Answer = { running: boolean; error: string | null; result: Result | null }
+
+const errors: Record<string, string> = {
+  music_unavailable: 'The music folder is not there, or none of the library’s files are. Check the disk, then scan again.',
+  scan_failed: 'The last scan stopped on an error. The Beets log has the details.',
+}
+
+function count(number: number, one: string, many = one + 's') {
+  return number.toLocaleString() + ' ' + (number === 1 ? one : many)
+}
+
+function Section<T>({
+  name,
+  note,
+  found,
+  total = found.length,
+  row,
+}: {
+  name: string
+  note: ReactNode
+  found: T[]
+  total?: number
+  row: (item: T) => ReactNode
+}) {
+  const [shown, setShown] = useState(SHOWN)
+  return (
+    <details className="more panel check">
+      <summary>
+        {name}
+        {total ? <span className="total">{total.toLocaleString()}</span> : <CircleCheck size={16} aria-label="None" />}
+        <ChevronRight size={16} />
+      </summary>
+      <p className="note">{note}</p>
+      <div className="albums">{found.slice(0, shown).map(row)}</div>
+      {found.length > shown && (
+        <button className="action more-albums" onClick={() => setShown(shown + SHOWN)}>
+          Show more
+        </button>
+      )}
+      {total > found.length && shown >= found.length && (
+        <p className="note">Only the first {found.length.toLocaleString()} are listed.</p>
+      )}
+    </details>
+  )
+}
+
+function row(what: (album: Finding) => string) {
+  return (album: Finding) => (
+    <button key={album.id} onClick={() => (location.hash = 'library/check/' + album.id)}>
+      <Art item={album} />
+      <span className="identity">
+        <strong>{title(album)}</strong>
+        <span>{[album.artist || 'Unknown artist', album.year].filter(Boolean).join(' · ')}</span>
+        <span className="finding-note">{what(album)}</span>
+      </span>
+    </button>
+  )
+}
+
+function stray({ folder, audio, files, size, names }: Stray) {
+  const kinds = [audio && count(audio, 'audio file'), files > audio && count(files - audio, 'other file')]
+  return (
+    <div className="stray" key={folder}>
+      <Folder size={16} />
+      <span>
+        <strong>{folder === '.' ? 'Top of the music folder' : folder}</strong>
+        <small>{[...kinds, megabytes(size)].filter(Boolean).join(' · ')}</small>
+        <small>
+          {names.join(', ')}
+          {files > names.length && ' and ' + (files - names.length) + ' more'}
+        </small>
+      </span>
+    </div>
+  )
+}
+
+function Findings({ result }: { result: Result }) {
+  const having = (test: (album: Finding) => unknown) => result.findings.filter(test)
+  const loose = result.loose.length
+  return (
+    <>
+      <Section
+        name="Missing files"
+        note={
+          <>
+            Tracks in the library whose file is gone from the disk.
+            {loose > 0 && ` Also ${count(loose, 'track')} without an album: ${result.loose.slice(0, 20).join(', ')}${loose > 20 ? '…' : ''}`}
+          </>
+        }
+        found={having((a) => a.gone.length)}
+        total={having((a) => a.gone.length).length + loose}
+        row={row((a) => count(a.gone.length, 'file') + ' gone: ' + a.gone.slice(0, 3).join(', ') + (a.gone.length > 3 ? '…' : ''))}
+      />
+      <Section
+        name="Incomplete albums"
+        note={
+          'Albums with fewer tracks than their tags say. Some are kept that way on purpose.' +
+          (result.unknown ? ` ${count(result.unknown, 'album')} could not be checked, as the tags give no total.` : '')
+        }
+        found={having((a) => a.missing)}
+        row={row((a) => 'Missing ' + a.missing!.notes.join('; '))}
+      />
+      <Section
+        name="Missing covers"
+        note="Albums without a cover file in the library. Covers inside the audio files are not looked at."
+        found={having((a) => a.art)}
+        row={row((a) => (a.art === 'gone' ? 'The cover file is gone' : 'No cover'))}
+      />
+      <Section
+        name="Files outside the library"
+        note={
+          'Audio the library does not use, and folders without an album. Hidden files are left out, and so is anything too recent to be sure of.' +
+          (result.beside ? ` ${count(result.beside, 'other file')} beside albums, such as logs and scans, are not listed.` : '')
+        }
+        found={result.folders}
+        total={result.folders.length + result.more}
+        row={stray}
+      />
+    </>
+  )
+}
+
+/** What a scan of the library found. Scanning only reads. */
+export function Check() {
+  const [answer, setAnswer] = useState<Answer>()
+  const [problem, setProblem] = useState('')
+  const [asked, setAsked] = useState(0)
+  const running = !!answer?.running
+  useEffect(() => {
+    const request = new AbortController()
+    let timer: number
+    async function refresh() {
+      try {
+        const response = await fetch('/api/scan', { signal: request.signal, cache: 'no-store' })
+        if (!response.ok) throw Error()
+        const next: Answer = await response.json()
+        setAnswer(next)
+        setProblem('')
+        if (next.running) timer = window.setTimeout(refresh, 1500)
+      } catch {
+        if (request.signal.aborted) return
+        setProblem('The importer cannot be reached right now. Trying again…')
+        timer = window.setTimeout(refresh, 10000)
+      }
+    }
+    refresh()
+    return () => {
+      request.abort()
+      window.clearTimeout(timer)
+    }
+  }, [asked])
+  async function start() {
+    try {
+      const response = await fetch('/api/scan', { method: 'POST', headers: { 'X-Beets-UI': '1' } })
+      if (!response.ok) throw Error()
+      setAsked(asked + 1)
+    } catch {
+      setProblem('The scan could not be started. Is the importer running?')
+    }
+  }
+  const result = answer?.result
+  return (
+    <>
+      <div className="toolbar">
+        <h1>Library check</h1>
+        <a className="action" href="#library">
+          <ArrowLeft size={14} /> Library
+        </a>
+        <button className="action primary" disabled={running || !answer} onClick={start}>
+          <RefreshCw size={14} /> {running ? 'Scanning…' : result ? 'Scan again' : 'Scan now'}
+        </button>
+      </div>
+      {problem && <p role="alert">{problem}</p>}
+      {answer?.error && !running && <p role="alert">{errors[answer.error] || errors.scan_failed}</p>}
+      <p className="scanned" role="status">
+        {running && 'Looking through every album and folder. You can leave this page. '}
+        {result ? (
+          <span title={timestamp(result.at)}>
+            {running ? 'Below is the scan from ' : 'Scanned '}
+            {relative(result.at).toLowerCase()}: {count(result.albums, 'album')}, {count(result.tracks, 'track')}.
+          </span>
+        ) : (
+          answer && !running && 'Look for missing files, tracks and covers, and for files the library does not use. '
+        )}
+        {answer && !running && ' A scan changes nothing.'}
+      </p>
+      {!!result?.unreadable && (
+        <p role="alert">{count(result.unreadable, 'folder')} could not be read, so this may be incomplete.</p>
+      )}
+      {result && <Findings key={result.at} result={result} />}
+    </>
+  )
+}

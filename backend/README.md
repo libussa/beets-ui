@@ -307,6 +307,25 @@ tracks took under half a second on the bench.
 
 An album whose import is still running can already be listed.
 
+## Check the library
+
+`POST /scan` starts one scan beside the imports, and `GET /scan` returns
+whether it runs and the last result. [scan.py](../observer/scan.py) reads the
+database through the same read-only connection and lists the music directory.
+It takes no lock. It looks again before calling a file missing, and passes
+over unused files that changed within `missed_minutes`, as an import may
+still be working on them. The result is kept in the feed as `scan`.
+
+- **Incomplete** — Compares the tracks with the totals in their tags. It
+  asks no provider, so it knows track numbers but no titles. An album
+  without totals is only counted. With `per_disc_numbering` off, a disc that
+  is absent as a whole shows as track numbers.
+- **Unused files** — Lists audio anywhere and all files in folders without an
+  album. Other files beside an album are only counted. Hidden files and
+  folders are skipped, and links to folders are not followed.
+- **Missing disk** — If no file of the library is found, it reports an error
+  and keeps the previous result.
+
 ## Delete an album
 
 `POST /delete` takes `{"album": ID, "revision": HASH}`. The hash comes from
@@ -363,6 +382,8 @@ only invented in-memory examples. Use a single Uvicorn worker.
   `format`, `sort` (`added`, `artist` or `year`), `offset` and `limit`.
   `GET /api/library/{id}` adds the tracks, folders and size of one album,
   and `GET /api/library/{id}/art` its cover.
+- `GET /api/scan` returns the last library check. `POST /api/scan` starts one
+  and needs the same header as the import requests.
 - `POST /api/library/{id}/delete` takes the `{"revision": HASH}` shown with
   the album and needs the same header as the import requests. The outcome
   appears under `removals` in the state.

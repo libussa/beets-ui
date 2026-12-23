@@ -47,6 +47,7 @@ from beetsplug.inbox import (
     stored,
 )
 from beetsplug.removal import Refused
+from beetsplug.scan import Scan
 from requests import RequestException
 
 log = logging.getLogger("beets")
@@ -455,6 +456,7 @@ class Worker:
         self.stopping = False
         self.queue = queue.Queue()
         self.deciding = threading.RLock()
+        self.scan = Scan(lib, age)
         self.interrupted = [
             job["id"]
             for job in attempts()
@@ -822,6 +824,8 @@ def handler(worker, token):
             try:
                 if url.path.startswith("/files/"):
                     answer = files(url.path.removeprefix("/files/"))
+                elif url.path == "/scan":
+                    answer = worker.scan.read()
                 else:
                     params = dict(parse_qsl(url.query))
                     answer = library.get(worker.lib, url.path, params)
@@ -844,11 +848,13 @@ def handler(worker, token):
                 size = int(self.headers.get("Content-Length", 0))
                 operation = self.path.removeprefix("/")
                 if (
-                    operation not in (*DECISIONS, "hold", "delete", "pause")
+                    operation not in (*DECISIONS, "hold", "delete", "pause", "scan")
                     or not 0 < size < 1024
                 ):
                     raise ValueError
                 body = json.loads(self.rfile.read(size))
+                if operation == "scan":
+                    return self.answer(worker.scan.start)
                 if operation == "delete":
                     album, revision = body["album"], body["revision"]
                     if type(album) is not int or not isinstance(revision, str):
