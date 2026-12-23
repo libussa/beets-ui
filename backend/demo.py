@@ -1,6 +1,7 @@
 """Invented records. Never reads or populates the user's database or feed."""
 
 import asyncio
+import re
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -108,12 +109,13 @@ def metadata(i):
     }
 
 
-def request(jobs, operation, key, release, existing):
+def request(jobs, operation, key, release, provider, existing):
     job = next(job for job in jobs if job.id == key)
     attempt = job.model_copy(
         update={
             "id": f"requested-{len(jobs)}",
             "release_id": release,
+            "provider": provider,
             "request": Request(existing=existing),
             "decision": {"accept": "manual", "as-is": "as-is"}.get(operation),
             "whole": True,
@@ -129,6 +131,8 @@ def request(jobs, operation, key, release, existing):
 
 def load(attempt):
     """Pretend that any release fits, apart from its year."""
+    link = attempt.release_id
+    found = re.search(r"discogs\.com/release/(\d+)", link)
     attempt.candidates = [
         Candidate(
             artist=attempt.artist,
@@ -136,8 +140,9 @@ def load(attempt):
             year=attempt.year - 1,
             distance=0.05,
             penalties=[{"name": "year", "weight": 0.05}],
-            provider="MusicBrainz",
-            release_id=attempt.release_id,
+            provider="Discogs" if found else "MusicBrainz",
+            release_id=found[1] if found else link,
+            url=link if found else None,
             **tracks(attempt.tracks, attempt.tracks),
         )
     ]
@@ -270,7 +275,8 @@ def demo():
                 catalog="WR-106",
                 media="CD",
                 provider="Discogs",
-                url="https://www.discogs.com/",
+                release_id="106",
+                url="https://www.discogs.com/release/106",
                 **tracks(10, 11, changed=[2, 7]),
             ),
         ],
@@ -668,9 +674,9 @@ class Demo:
         self.repairs[album][kind] = repaired(self.jobs, album, kind)
         self.update()
 
-    def request(self, operation, job, release=None, existing=None):
+    def request(self, operation, job, release=None, provider=None, existing=None):
         release = release and str(release)
-        attempt = request(self.jobs, operation, job, release, existing)
+        attempt = request(self.jobs, operation, job, release, provider, existing)
 
         def end():
             finish(attempt)

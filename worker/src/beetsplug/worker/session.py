@@ -52,8 +52,9 @@ class ReviewSession(ImportSession):
         self.operation = job["request"]["operation"]
         self.decision = DECISIONS[self.operation]
         self.release = job["request"]["release"]
+        self.provider = job["request"].get("provider")
         if self.operation == "accept":
-            self.agreed = shown(reviewed(job, self.release))
+            self.agreed = shown(reviewed(job, self.release, self.provider))
         self.existing = job["request"].get("existing")
         # Beets reads the tags after this. Nobody will look at an automatic import.
         automatic = job["auto_import"] and job["retries"]
@@ -70,8 +71,16 @@ class ReviewSession(ImportSession):
             # have imported it had the provider answered.
             if self.release:
                 # Another provider can mistake the ID for one of its own.
-                loaded = any(release_id(match.info) for match in task.candidates)
-                self.reason = "release_loaded" if loaded else "release_missing"
+                task.candidates = [
+                    match
+                    for match in task.candidates
+                    if self.provider in (None, match.info.data_source)
+                ]
+                self.reason = "release_missing"
+                if task.candidates:
+                    self.reason = "release_loaded"
+                    info = task.candidates[0].info  # It was asked for by link.
+                    self.release, self.provider = release_id(info), info.data_source
                 return Action.SKIP
             self.reason = "no_match"
             if task.candidates:
@@ -107,7 +116,8 @@ class ReviewSession(ImportSession):
             return Action.ASIS
         self.reason = "release_missing"
         for match in task.candidates:
-            if release_id(match.info) == self.release:
+            found = release_id(match.info), match.info.data_source
+            if found == (self.release, self.provider):
                 if shown(candidate(match, base(self.folders))) == self.agreed:
                     return self.take(task, match)
                 self.reason = "release_changed"
@@ -287,7 +297,10 @@ def settle(lib, key):
     # and a plugin such as zero may have left the release out on purpose.
     writes = config["import"]["write"].get(bool)
     expected = release if writes and "receipt" not in job else None
-    count = len(reviewed(job, release)["mapping"]) if release else job["tracks"]
+    provider = job["request"].get("provider") or job.get("provider")
+    count = job["tracks"]
+    if release:
+        count = len(reviewed(job, release, provider)["mapping"])
     if len(items) == count and all(intact(lib, item, expected) for item in items):
         reason = None if "receipt" in job else "recovered"
         release = release or album.mb_albumid or None

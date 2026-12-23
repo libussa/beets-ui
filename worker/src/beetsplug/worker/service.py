@@ -11,9 +11,10 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from beets import logging
+from beets.metadata_plugins import get_metadata_source
 from beetsplug.inbox import FEED, discs, emit, publish
 from beetsplug.worker import library, missed, refresh, removal, repair, session, tasks
 from beetsplug.worker.jobs import (
@@ -69,10 +70,19 @@ class Worker:
         self.stopping = True
         self.queue.put(None)
 
-    def request(self, operation, key, release=None, existing=None, automatic=False):
+    def request(
+        self,
+        operation,
+        key,
+        release=None,
+        provider=None,
+        existing=None,
+        automatic=False,
+    ):
         """Queue an attempt, once per job. A retry can load one named release. To
         import a duplicate, say what happens to the album already there."""
         request = {"job": key, "operation": operation, "release": release}
+        request["provider"] = provider
         if existing:
             request["existing"] = existing
         with self.deciding:
@@ -95,7 +105,7 @@ class Worker:
                 replacing = existing not in (None, "keep")
                 if replacing and existing["album"] not in job["duplicates"]:
                     raise Refused("unknown_album")
-                if release and not reviewed(job, release):
+                if release and not reviewed(job, release, provider):
                     raise Refused("unknown_release")
                 # Every untitled album would look like a duplicate of the first.
                 if operation == "as-is" and not job["as_is"]["title"]:
@@ -116,6 +126,7 @@ class Worker:
                 "request": request,
                 "decision": DECISIONS[operation],
                 "release_id": release if operation == "accept" else None,
+                "provider": provider if operation == "accept" else None,
                 "duplicates": job["duplicates"] if existing else [],
                 # Automatic ones in a row. A request from the user starts over.
                 "retries": job.get("retries", 0) + 1 if automatic else 0,
@@ -225,10 +236,9 @@ class Worker:
             for job in filter(None, map(jobs.get, covered)):
                 if job["history"][-1]["status"] not in SETTLED:
                     raise Refused("not_settled")
-            try:
-                release = str(UUID(album.mb_albumid or ""))
-            except ValueError:
-                release = None  # From another provider, or none
+            release, provider = album.mb_albumid or None, refresh.provider(album)
+            if not release or not get_metadata_source(provider):
+                release = provider = None
             attempt = {
                 "id": uuid4().hex,
                 "source": whole[0],
@@ -236,7 +246,12 @@ class Worker:
                 "covers": covered,
                 "artist": album.albumartist,
                 "title": album.album,
-                "request": {"job": None, "operation": "retry", "release": release},
+                "request": {
+                    "job": None,
+                    "operation": "retry",
+                    "release": release,
+                    "provider": provider,
+                },
                 "recovers": {"album": album.id, "added": album.added},
                 "duplicates": [album.id],
                 "retries": 0,
@@ -361,9 +376,10 @@ class Worker:
             self.ready = self.take()
             if not self.ready:
                 return 2
-            release = job.get("request", {}).get("release")
+            last = job.get("request", {})
+            named = last.get("release"), last.get("provider")
             try:
-                self.request("retry", key, release, automatic=True)
+                self.request("retry", key, *named, automatic=True)
             except BaseException:
                 self.release()
                 raise

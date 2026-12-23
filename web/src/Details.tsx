@@ -20,7 +20,7 @@ import { Comparison, differences, SearchLinks } from './Compare'
 import { Outcome } from './Delete'
 import { Duplicates } from './Duplicate'
 import { Provenance } from './Provenance'
-import { type Album, attention, type Candidate, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
+import { type Album, attention, type Candidate, chosen, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
 
 const icons = {
   needs_review: Info,
@@ -115,6 +115,7 @@ export function Heading({ item }: { item: Job | Album }) {
   )
 }
 export function Release({ id }: { id: string | null }) {
+  // Beets keeps the ID of any provider in this field.
   return (
     id &&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) && (
@@ -129,6 +130,13 @@ export function Release({ id }: { id: string | null }) {
     )
   )
 }
+function Page({ match }: { match: Candidate }) {
+  return (
+    <a className="release" href={match.url!} target="_blank" rel="noreferrer">
+      {match.provider || 'Release page'} <ExternalLink size={13} />
+    </a>
+  )
+}
 type Accepting = ((attempt: string) => void) | null
 
 function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted: Accepting }) {
@@ -139,16 +147,17 @@ function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted:
     match.label,
     match.edition,
     match.tracks && match.tracks + ' tracks',
+    match.provider,
   ]
   const found = differences(job, match)
-  const chosen = job.status === 'imported' && !!match.release_id && match.release_id === job.release_id
+  const imported = job.status === 'imported' && chosen(job, match)
   return (
     <details className="match" open={job.reason === 'release_loaded'}>
       <summary>
         <span className="edition">
           <strong>{match.title || match.artist || 'Unknown release'}</strong>
           <small>{fields.filter(Boolean).join(' · ') || match.artist}</small>
-          {chosen && <small className="chosen">Imported release</small>}
+          {imported && <small className="chosen">Imported release</small>}
           {found.length > 0 && <small className="differences">{found.join(' · ')}</small>}
         </span>
         <span className="score" title={'Similarity · Beets distance ' + match.distance.toFixed(4)}>
@@ -160,10 +169,8 @@ function Match({ job, match, accepted }: { job: Job; match: Candidate; accepted:
         <p>{[match.artist, match.catalog].filter(Boolean).join(' · ')}</p>
         <p>Distance {match.distance.toFixed(4)}</p>
         <Comparison job={job} match={match} />
-        {match.url && !match.release_id ? (
-          <a className="release" href={match.url} target="_blank" rel="noreferrer">
-            {match.provider || 'Release page'} <ExternalLink size={13} />
-          </a>
+        {match.url && match.provider !== 'MusicBrainz' ? (
+          <Page match={match} />
         ) : (
           <Release id={match.release_id} />
         )}
@@ -189,6 +196,7 @@ export function JobDetails({
   decided: () => void
 }) {
   const gone = deletion(job, removals)
+  const source = job.candidates.find((match) => chosen(job, match))
   const old = job.status === 'imported' && typeof job.request?.existing === 'object' && job.request.existing
   const replaced = old && removals.find((removal) => removal.id === job.removal)
   const comparing =
@@ -230,7 +238,11 @@ export function JobDetails({
               Album #{job.album_id} in the library
             </a>
           ))}
-        <Release id={job.release_id} />
+        {source?.url && source.provider !== 'MusicBrainz' ? (
+          <Page match={source} />
+        ) : (
+          <Release id={job.release_id} />
+        )}
         {old && (
           <div className="outcome">
             {replaced ? (
@@ -271,7 +283,7 @@ export function JobDetails({
           ))}
           {accepted && job.current && job.status === 'needs_review' && !importable && !job.set_aside && job.whole !== false && (
             <p className="note">
-              {job.retryable && !job.acceptable && (job.whole === null || job.reason?.startsWith('source_'))
+              {job.retryable
                 ? 'Match again before choosing a release here.'
                 : 'These releases cannot be imported from here. Use Beets directly.'}
             </p>

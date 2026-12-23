@@ -1,6 +1,6 @@
 import { Files } from 'lucide-react'
 import { fields } from './Compare'
-import { type Job, timestamp } from './data'
+import { chosen, type Job, timestamp } from './data'
 
 const decisions: Record<string, string> = {
   automatic: 'Automatic',
@@ -40,8 +40,8 @@ function Changes({ job }: { job: Job }) {
 }
 
 function Titles({ job }: { job: Job }) {
-  const chosen = job.status === 'imported' && job.release_id && job.candidates.find((c) => c.release_id === job.release_id)
-  const changed = chosen ? chosen.mapping.filter((track) => track.title !== track.target) : []
+  const release = job.status === 'imported' && job.candidates.find((match) => chosen(job, match))
+  const changed = release ? release.mapping.filter((track) => track.title !== track.target) : []
   if (!changed.length) return null
   return (
     <>

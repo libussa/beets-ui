@@ -246,7 +246,7 @@ test('review a release from a pasted link', async ({ page }) => {
   await expect(details).toContainText('It imports a strong match')
   await details.getByRole('button', { name: 'Use a release link' }).click()
   const id = '00000000-0000-0000-0000-00000000002a'
-  const input = details.getByRole('textbox', { name: 'MusicBrainz release link' })
+  const input = details.getByRole('textbox', { name: 'Release link' })
   // Typing a slash here must not jump to the search.
   await input.pressSequentially('musicbrainz.org/release-group/' + id)
   await details.getByRole('button', { name: 'Review' }).click()
@@ -261,6 +261,27 @@ test('review a release from a pasted link', async ({ page }) => {
   )
   await details.getByRole('button', { name: 'Import this release' }).click()
   await expect(details.getByRole('group', { name: 'Confirm import' })).toContainText('as Tidal Memory')
+})
+
+test('review and import a Discogs release', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Tidal Memory/ }).click()
+  const details = page.getByRole('complementary')
+  await details.getByRole('button', { name: 'Use a release link' }).click()
+  const input = details.getByRole('textbox', { name: 'Release link' })
+  await input.fill('https://www.discogs.com/master/42')
+  await input.press('Enter')
+  await expect(details).toContainText('not to a release group, master')
+  await input.fill('www.discogs.com/release/42-Tidal-Memory')
+  await input.press('Enter')
+  await expect(page.getByRole('status')).toContainText('Release loaded, ready to review')
+  const link = details.getByRole('link', { name: 'Discogs', exact: true })
+  await expect(link).toHaveAttribute('href', 'https://www.discogs.com/release/42-Tidal-Memory')
+  await details.getByRole('button', { name: 'Import this release' }).click()
+  const confirm = details.getByRole('group', { name: 'Confirm import' })
+  await expect(confirm).toContainText('from Discogs?')
+  await confirm.getByRole('button', { name: 'Import' }).click()
+  await expect(page.getByRole('status')).toContainText('Imported')
 })
 
 test('import an album without a release, keeping its tags', async ({ page }) => {
@@ -318,7 +339,7 @@ test('confirm a release, follow its import and report a stopped worker', async (
   await details.getByText('79.8%').click()
   await details.getByRole('button', { name: 'Import this release' }).click()
   const confirm = details.getByRole('group', { name: 'Confirm import' })
-  await expect(confirm).toContainText('Import 10 files as Soft Geometry (Deluxe) by Mira Vale?')
+  await expect(confirm).toContainText('Import 10 files as Soft Geometry (Deluxe) by Mira Vale, from MusicBrainz?')
   await expect(confirm).toContainText('The release has 3 more')
   await page.route('**/accept', (route) =>
     route.fulfill({ status: 503, json: { detail: 'worker_unavailable' } }),

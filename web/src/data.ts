@@ -91,6 +91,7 @@ export type Job = Metadata &
     stored: Tags | null
     recommendation: string | null
     candidates: Candidate[]
+    provider: string | null
     album_id: number | null
     duplicates: number[]
     decision: string | null
@@ -289,4 +290,9 @@ export function title(item: Job | Album | Removal) {
 }
 export function summary(item: Job | Album) {
   return [item.year, item.format, item.tracks && item.tracks + ' tracks'].filter(Boolean).join(' · ')
+}
+
+/** The candidate an attempt chose. Two providers can use the same ID. */
+export function chosen(job: Job, match: Candidate) {
+  return !!job.release_id && match.release_id === job.release_id && (!job.provider || match.provider === job.provider)
 }

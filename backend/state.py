@@ -149,6 +149,7 @@ class Job(Metadata):
     recommendation: str | None = None
     candidates: list[Candidate] = []
     release_id: str | None = None
+    provider: str | None = None  # Whose ID that is
     album_id: PositiveInt | None = None
     duplicates: list[int] = []
     # Automatic lookups in a row so far, and when the worker plans another.

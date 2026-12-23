@@ -31,6 +31,7 @@ parts = {
     "crashes": ["KillEarly", "KillCopy", "KillDone"],
     "restarts": ["KillBoth", "Replaced", "Stolen", "Twin", "Waiting"],
     "plugins": ["Converted"],
+    "providers": ["Record", "Linked", "Killed", "Auto"],
     "as_is": [
         "Plain",
         "Unknown",
@@ -109,6 +110,35 @@ class FailingPlugin(MetadataSourcePlugin):
     def candidates(self, *args, **kwargs):
         raise RuntimeError("expired token")
     item_candidates = candidates
+""")
+# Numbers its releases, as Discogs does. Beets reads its links by its name.
+(config / "plugins/records.py").write_text("""
+import json
+from pathlib import Path
+from beets.autotag import AlbumInfo, TrackInfo
+from beets.metadata_plugins import MetadataSourcePlugin
+class RecordsPlugin(MetadataSourcePlugin):
+    data_source = "Discogs"
+    def known(self):
+        return json.loads(Path("/config/catalog.json").read_text())["discogs"]
+    def album_for_id(self, album_id):
+        key = self._extract_id(album_id)
+        data = key and self.known().get(str(int(key)))
+        return data and AlbumInfo(
+            album_id=int(key),
+            data_source="Discogs",
+            data_url="https://www.discogs.com/release/" + key,
+            artist=data["artist"],
+            album=data["album"],
+            tracks=[TrackInfo(**track) for track in data["tracks"]],
+        )
+    def candidates(self, items, artist, album, va_likely):
+        found = [k for k, data in self.known().items() if data.get("for") == album]
+        return filter(None, map(self.album_for_id, found))
+    def track_for_id(self, track_id):
+        return None
+    def item_candidates(self, item, artist, title):
+        return []
 """)
 (config / "plugins/rewrite.py").write_text("""
 from beets.plugins import BeetsPlugin
@@ -268,6 +298,22 @@ if part == "scan":
 if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
+if part == "providers":
+    catalog["search"] = {name: [] for name in names}
+    catalog["discogs"] = {
+        "1001": {**release("Unrelated A"), "for": "Record"},
+        "1002": release("Unlisted"),
+        "1003": {**release("Unrelated B"), "for": "Killed"},
+    }
+    catalog["search"]["Auto"] = "error"
+    settings = (config / "config.yaml").read_text()
+    (config / "config.yaml").write_text(
+        settings.replace("crash inbox", "crash records inbox")
+        # More than enough to last until the check needs them.
+        + f"  retry_minutes: {[0.05] * 50}\n  downloads: [/downloads]\n"
+        # Otherwise every match counts as weak, as no file names its provider.
+        + "records: {data_source_mismatch_penalty: 0}\n"
+    )
 if part == "automatic":
     down = ("Back", "Dead", "Held", "Sure", "Ready", "Twice", "Moved")
     catalog["search"] |= dict.fromkeys(down, "error")
@@ -535,6 +581,70 @@ def with_plugins():
     assert accept("Converted")[0] == "imported"
     [first, _] = Path("/music").rglob("*.mp3")
     assert not Item.from_path(os.fsencode(first)).mb_albumid
+
+
+def providers():
+    def provider(job):
+        return job["provider"], job["release_id"]
+
+    # A release that only Discogs has is accepted like any other.
+    [found] = jobs("Record")[-1]["candidates"]
+    assert provider(found) == ("Discogs", "1001")
+    record = jobs("Record")[-1]["id"]
+    assert post(record, "1001") == (409, "unknown_release")  # Not of MusicBrainz
+    status, attempt = post(record, "1001", provider="Discogs")
+    assert status == 202, attempt
+    status, reason, job = outcome(attempt)
+    assert (status, reason) == ("imported", None), reason
+    assert provider(job) == ("Discogs", "1001")
+    album = get(f"albums/{job['album_id']}")[1]
+    assert album["release_id"] == "1001"
+    for path in Path("/music").rglob("*.flac"):
+        assert Item.from_path(os.fsencode(path)).mb_albumid == "1001"
+    # The metadata comes from there too, and has not changed since.
+    assert post(None, None, operation="refresh", album=album["id"])[0] == 202
+    while get(f"refresh/{album['id']}")[1]["refresh"]["status"] == "looking":
+        time.sleep(0.1)
+    assert get(f"refresh/{album['id']}")[1]["refresh"]["status"] == "same"
+
+    # Beets reads the link. The start of this MusicBrainz ID is one of Discogs.
+    linked = jobs("Linked")[-1]["id"]
+    status, reason, job = retry(linked, "00001002-0000-0000-0000-000000000000")
+    assert (status, reason) == ("needs_review", "release_missing")
+    assert not job["candidates"]
+    link = "https://www.discogs.com/release/1002-Artist-Unlisted"
+    status, reason, job = retry(job["id"], link)
+    assert (status, reason) == ("needs_review", "release_loaded")
+    assert list(map(provider, job["candidates"])) == [("Discogs", "1002")]
+    assert job["release_id"] is None
+
+    # An import that a crash cut short is recognised by the same ID.
+    plan.write_text("files")
+    killed = jobs("Killed")[-1]["id"]
+    status, attempt = post(killed, "1003", provider="Discogs")
+    assert outcome(attempt)[:2] == ("imported", "recovered")
+
+    # Beets ranks it first, so an automatic retry takes it.
+    assert jobs("Auto")[0]["history"][-1]["reason"] == "provider_failure"
+    catalog["search"]["Auto"] = []
+    catalog["discogs"]["1004"] = {**release("Auto"), "for": "Auto"}
+    save()
+    deadline = time.monotonic() + 30
+    while jobs("Auto")[-1]["history"][-1]["status"] != "imported":
+        assert time.monotonic() < deadline, jobs("Auto")[-1]["history"]
+        time.sleep(0.2)
+    job = jobs("Auto")[-1]
+    assert job["decision"] == "automatic" and provider(job) == ("Discogs", "1004")
+
+    # A download is matched again with the release that its album has.
+    next(Path("/music").rglob("Unrelated B/*.flac")).unlink()
+    [album] = [a for a in get("albums")[1]["albums"] if a["title"] == "Unrelated B"]
+    assert post(None, None, operation="find", album=album["id"])[0] == 202
+    deadline = time.monotonic() + 20
+    while jobs("Killed")[-1]["history"][-1]["reason"] != "download_found":
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
+    assert provider(jobs("Killed")[-1]) == ("Discogs", "1003")
 
 
 def retry(job, release=None):
@@ -1855,6 +1965,7 @@ worker = start()
     "crashes": crashes,
     "restarts": restarts,
     "plugins": with_plugins,
+    "providers": providers,
     "retries": retries,
     "as_is": without_a_release,
     "automatic": automatic,

@@ -139,11 +139,13 @@ class AsIs(BaseModel):
 
 
 class Accept(AsIs):
-    release: UUID
+    release: Annotated[str, Field(min_length=1, max_length=500)]
+    provider: Annotated[str, Field(min_length=1, max_length=80)]
 
 
 class Retry(BaseModel):
-    release: UUID | None = None
+    # A link goes to Beets, which knows those of each provider it has enabled.
+    release: UUID | Annotated[str, Field(pattern=r"^https?://\S{1,500}$")] | None = None
 
 
 class Decide(BaseModel):
@@ -187,7 +189,8 @@ def reading():
 
 @app.post("/api/jobs/{job}/accept", status_code=202, dependencies=[Depends(same_site)])
 async def accept(job: JobId, body: Accept):
-    return await ask("accept", job=job, release=body.release, existing=body.existing)
+    named = {"release": body.release, "provider": body.provider}
+    return await ask("accept", job=job, **named, existing=body.existing)
 
 
 @app.post("/api/jobs/{job}/as-is", status_code=202, dependencies=[Depends(same_site)])

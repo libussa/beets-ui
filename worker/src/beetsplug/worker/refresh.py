@@ -52,10 +52,16 @@ def readied(lib, key):
     return album, items
 
 
-def lookup(album, items):
+def provider(album):
+    """Where its release is from. Older albums do not say, nor do those with an ID
+    in their tags that Beets did not look up."""
+    item = album.items().get() or {}
+    return album.get("data_source") or item.get("data_source") or "MusicBrainz"
+
+
+def lookup(album):
     """The release as its provider has it now."""
-    name = album.get("data_source") or items[0].get("data_source") or "MusicBrainz"
-    source = get_metadata_source(name)
+    source = get_metadata_source(provider(album))
     if not source:
         raise Refused("no_provider")
     try:
@@ -188,7 +194,7 @@ def names(items):
 def preview(lib, key, token):
     """Look up the release and compare. This changes nothing."""
     album, items = readied(lib, key)
-    new = values(items, lookup(album, items))
+    new = values(items, lookup(album))
     new = json.loads(json.dumps(new))  # As the write will read them
     listed = names(items)
     unmatched = [n for n, i in enumerate(items) if str(i.id) not in new["items"]]

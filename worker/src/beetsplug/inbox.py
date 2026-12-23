@@ -289,7 +289,8 @@ def as_is(folders, items):
 
 
 def release_id(info):
-    return info.album_id if info.data_source == "MusicBrainz" else None
+    # Discogs numbers its releases. Beets stores that as text.
+    return str(info.album_id) if info.album_id else None
 
 
 def candidate(match, folder):
@@ -435,6 +436,7 @@ class InboxPlugin(plugins.BeetsPlugin):
             if session.config["quiet"]
             else None,
             release_id=release_id(task.match.info) if task.match else None,
+            provider=task.match.info.data_source if task.match else None,
         )
         if task.skip:
             job["content"] = reviewable(job, task)
@@ -442,7 +444,9 @@ class InboxPlugin(plugins.BeetsPlugin):
             changed = reason == "source_changed"
             quiet = session.config["quiet"]
             # Results of another provider must not hide that MusicBrainz is down.
-            answered = any(release_id(match.info) for match in task.candidates)
+            answered = any(
+                match.info.data_source == "MusicBrainz" for match in task.candidates
+            )
             if (
                 provider_error
                 and not answered
@@ -456,8 +460,8 @@ class InboxPlugin(plugins.BeetsPlugin):
             broken = getattr(session, "broken", None)
             if broken and job["content"]:
                 # A duplicate from here on, with the same choice to replace it.
-                found = {"duplicates": [broken.id], "release_id": session.release}
-                emit(job, "duplicate", "download_found", **found)
+                job.update(release_id=session.release, provider=session.provider)
+                emit(job, "duplicate", "download_found", duplicates=[broken.id])
             else:
                 emit(job, "needs_review", reason)
         else:
@@ -481,6 +485,7 @@ class InboxPlugin(plugins.BeetsPlugin):
                     album_id=album.id,
                     stored=stored(album),
                     release_id=album.mb_albumid or None,
+                    provider=album.get("data_source"),
                 )
                 break
 

@@ -144,6 +144,7 @@ async def test_accept_forwards_only_typed_same_site_requests(
     port = server.sockets[0].getsockname()[1]
     monkeypatch.setenv("BEETS_UI_WORKER", f"http://127.0.0.1:{port}")
     url, release = "/api/jobs/abc/accept", "00000000-0000-0000-0000-000000000001"
+    named = {"release": release, "provider": "MusicBrainz"}
     ours = {"X-Beets-UI": "1"}
 
     async def post(json, headers=ours):
@@ -152,15 +153,16 @@ async def test_accept_forwards_only_typed_same_site_requests(
 
     async with app.router.lifespan_context(app):
         assert (await client.get("/api/state")).json()["actions"]
-        assert (await post({"release": release}, {}))[0] == 403
-        assert (await post({"release": "../x"}))[0] == 422
+        assert (await post(named, {}))[0] == 403
+        assert (await post({"release": "", "provider": "Discogs"}))[0] == 422
+        assert (await post({"release": "1"}))[0] == 422
         assert not seen
-        assert await post({"release": release}) == (202, {"attempt": "new"})
+        assert await post(named) == (202, {"attempt": "new"})
         [(head, body)] = seen
-        assert body == {"job": "abc", "release": release}
+        assert body == {"job": "abc", **named}
         assert "authorization: bearer secret" in head
-        assert await post({"release": release}) == (409, {"detail": "superseded"})
-        assert await post({"release": release}) == (502, {"detail": "worker_error"})
+        assert await post(named) == (409, {"detail": "superseded"})
+        assert await post(named) == (502, {"detail": "worker_error"})
         retry = url.replace("accept", "retry")
         assert (await client.post(retry)).status_code == 403
         answers.append((202, {"attempt": "again"}))
@@ -173,6 +175,11 @@ async def test_accept_forwards_only_typed_same_site_requests(
         response = await client.post(retry, headers=ours, json={"release": release})
         assert response.json() == {"attempt": "loaded"}
         assert seen[-1][1] == {"job": "abc", "release": release}
+        link = {"release": "https://www.discogs.com/release/1-A"}
+        answers.append((202, {"attempt": "linked"}))
+        response = await client.post(retry, headers=ours, json=link)
+        assert response.json() == {"attempt": "linked"}
+        assert seen[-1][1] == {"job": "abc", **link}
         as_is = url.replace("accept", "as-is")
         assert (await client.post(as_is)).status_code == 403
         answers.append((202, {"attempt": "kept"}))
@@ -182,14 +189,14 @@ async def test_accept_forwards_only_typed_same_site_requests(
         old = {"album": 7, "revision": "a" * 64}
         for existing in ("keep", old):
             answers.append((202, {"attempt": "both"}))
-            body = {"release": release, "existing": existing}
+            body = {**named, "existing": existing}
             assert await post(body) == (202, {"attempt": "both"})
             assert seen[-1][1] == {"job": "abc", **body}
         for bad in ("replace", {"album": 7}, {**old, "revision": "x"}):
-            assert (await post({"release": release, "existing": bad}))[0] == 422
+            assert (await post({**named, "existing": bad}))[0] == 422
         server.close()
         await server.wait_closed()
-        assert await post({"release": release}) == (
+        assert await post(named) == (
             503,
             {"detail": "worker_unavailable"},
         )

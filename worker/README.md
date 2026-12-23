@@ -94,8 +94,7 @@ and PNG covers up to 8 MiB. Embedded art is not extracted.
 
 `worker` is a second plugin, and `beet worker` serves private HTTP operations.
 They accept a
-listed MusicBrainz release for a reported attempt, import its files as they
-are, or match its source again. It needs the `inbox` plugin, and this configuration.
+listed release for a reported attempt, import its files as they are, or match its source again. It needs the `inbox` plugin, and this configuration.
 
 ```yaml
 plugins: inbox worker
@@ -141,8 +140,13 @@ whole source once. Reports without it cannot be accepted, such as
 historical skips. Match them again to get a fresh review. Sources with links
 never qualify.
 
-Matching again can load one named MusicBrainz release instead of searching.
-It then becomes a candidate to review and accept like any other. The
+Beets finds and ranks the candidates of all its enabled sources, and the
+worker accepts any of them. Two sources can use the same ID, so `/accept`
+takes the `provider` with the `release`.
+
+Matching again can load one named release instead of searching, from a
+MusicBrainz ID or a link. Each source in Beets reads the links it knows. The
+release then becomes a candidate to review and accept like any other. The
 `match.ignored` and `match.required` settings do not apply to a release named
 this way or accepted, since they would hide it.
 
@@ -151,10 +155,9 @@ and Beets' import history alone.
 
 A failed lookup is repeated after 10 minutes, then 1, 6 and 24 hours, like
 matching again. When it was the watcher's own lookup that failed, such a
-repeat imports a strong MusicBrainz match, with the checks of an accepted
+repeat imports a strong match from any source, with the checks of an accepted
 release. If a file changed during the lookup, it waits for review instead.
-A weak match, a duplicate or a strong match from another provider
-waits for review. So does any album the user already had a review of, or
+A weak match or a duplicate waits for review. So does any album the user already had a review of, or
 loaded a release for, even when the watcher reads it again. The report says which applies as `auto_import`. Set
 `worker.retry_minutes` to other delays, or `[]` to turn this off. Requests
 from the UI go first and start the count again. One failed try holds back

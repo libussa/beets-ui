@@ -45,21 +45,27 @@ async function send(url: string, body: object | undefined, unclear: string) {
   return answer
 }
 
-/** Reads a release link or ID. Links to a release group or recording do not count. */
-export function releaseId(text: string) {
+/** Reads a MusicBrainz ID or a link to a release. Beets reads those of other
+ * providers. Known links to something else, such as a release group, do not count. */
+export function release(text: string) {
   const id = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
-  return text.trim().match(RegExp(`^(?:(?:https?://)?[\\w.]*musicbrainz\\.org/release/)?(${id})(?:[/?#].*)?$`, 'i'))?.[1]
+  const link = text.trim()
+  const found = link.match(RegExp(`^(?:(?:https?://)?[\\w.]*musicbrainz\\.org/release/)?(${id})(?:[/?#].*)?$`, 'i'))?.[1]
+  if (found) return found
+  if (!/^(https?:\/\/)?[\w-]+(\.[\w-]+)+\/\S+$/i.test(link)) return
+  if (/musicbrainz\.org\//i.test(link) || (/discogs\.com\//i.test(link) && !/\/release\/\d/.test(link))) return
+  return /^https?:/i.test(link) ? link : 'https://' + link
 }
 
 export function Retry({ job, requested }: { job: Job; requested: (attempt: string) => void }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [link, setLink] = useState<string>()
-  async function send(release?: string) {
+  async function send(named?: string) {
     setSending(true)
     setError('')
     try {
-      requested(await request(job, 'retry', { release }))
+      requested(await request(job, 'retry', { release: named }))
     } catch (problem) {
       setError((problem as Error).message)
       setSending(false)
@@ -67,9 +73,9 @@ export function Retry({ job, requested }: { job: Job; requested: (attempt: strin
   }
   function load(event: FormEvent) {
     event.preventDefault()
-    const release = releaseId(link!)
-    if (release) send(release)
-    else setError('Paste a link to a MusicBrainz release, not to a release group or recording.')
+    const named = release(link!)
+    if (named) send(named)
+    else setError('Paste a link to a release, not to a release group, master or recording.')
   }
   return (
     <div className="retry">
@@ -86,7 +92,7 @@ export function Retry({ job, requested }: { job: Job; requested: (attempt: strin
         <form onSubmit={load}>
           <input
             autoFocus
-            aria-label="MusicBrainz release link"
+            aria-label="Release link"
             placeholder="https://musicbrainz.org/release/…"
             value={link}
             onChange={(event) => setLink(event.target.value)}
@@ -240,10 +246,10 @@ export function Accept({ job, match, accepted }: Importing & { match: Candidate 
   return (
     <Import
       label="Import this release"
-      send={() => request(job, 'accept', { release: match.release_id })}
+      send={() => request(job, 'accept', { release: match.release_id, provider: match.provider })}
       accepted={accepted}
     >
-      Import {files(match.mapping.length)} as <strong>{match.title}</strong> by {match.artist}?
+      Import {files(match.mapping.length)} as <strong>{match.title}</strong> by {match.artist}, from {match.provider}?
       {match.missing!.length > 0 && ` The release has ${match.missing!.length} more that you do not have.`}
       {match.extra!.length > 0 && ` ${files(match.extra!.length)} will be left out of the library.`}
     </Import>

@@ -138,7 +138,18 @@ The worker has its settings in the Beets configuration.
 
 - One UI serves one library. Run another pair for a second one.
 - The plugins use internals of Beets and accept version 2.15 only.
-- You can import releases from MusicBrainz. Those from Discogs are only shown.
+- Beets ranks the candidates, and you can import those of every source that it
+  has enabled, such as Discogs. It treats all sources alike. To prefer
+  MusicBrainz, take away its penalty in `beets/config.yaml`. Its matches then
+  score higher, so more of them import without a review.
+
+  ```yaml
+  musicbrainz:
+    data_source_mismatch_penalty: 0
+  ```
+
+- While Discogs is down, an album that only it has looks like one without a
+  match, and is not retried.
 - Deleting, replacing and rewriting tags have no undo. Keep a backup.
 
 ## Contributing

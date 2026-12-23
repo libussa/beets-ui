@@ -13,7 +13,7 @@ What each part of the UI does, and what it does to your files. See the
   rows are the fields Beets penalized. It scores the tags used for matching,
   which can include origin values and your configured preferences. Links open the release page or a
   prefilled MusicBrainz search. **Beets evidence** holds the raw report.
-- **Import this release** appears on MusicBrainz candidates when the worker
+- **Import this release** appears on every candidate when the worker
   is configured and the reviewed files can be verified. Confirm it, then
   follow the outcome at the top of the page. A changed source or release
   returns to review, and an album already in the library is never replaced this way.
@@ -25,13 +25,14 @@ What each part of the UI does, and what it does to your files. See the
   new match is strong. Use it after a failed lookup, a changed source or an
   old skip. The worker also repeats a failed lookup by itself, up to four
   times over about a day. The album shows when the next try is due. If only
-  the failed lookup kept the watcher from importing it, a strong MusicBrainz
+  the failed lookup kept the watcher from importing it, a strong
   match is then imported. A weak match or a duplicate waits for you.
   Discs in folders beside each other are reviewed as one album, even if the
   watcher took them one by one.
-- **Use a release link** loads one MusicBrainz release that the search did not
-  offer. Paste its link or ID, compare it with your files, then import it. It
-  replaces the listed candidates until you match again.
+- **Use a release link** loads one release that the search did not offer. Paste
+  a link that Beets can read, such as one of Discogs, or a MusicBrainz ID.
+  Compare it with your files, then import it. It replaces the listed
+  candidates until you match again.
 - **Ignore** hides an album until its audio files or `origin.yaml` change.
   **Defer for a week** also brings it back after seven days. Repeat attempts
   on the same files stay hidden, unless one leaves a partial import or an

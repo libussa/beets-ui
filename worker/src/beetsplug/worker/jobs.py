@@ -118,10 +118,14 @@ def sourced(lib, job):
     ]
 
 
-def reviewed(job, release):
-    return next(
-        (c for c in job.get("candidates", []) if c["release_id"] == release), None
-    )
+def reviewed(job, release, provider):
+    """The candidate for one release. Two providers can use the same ID. Older
+    requests name none, as they were all for MusicBrainz."""
+    asked = release, provider or "MusicBrainz"
+    for match in job.get("candidates", []):
+        if (match["release_id"], match.get("provider")) == asked:
+            return match
+    return None
 
 
 def shown(match):

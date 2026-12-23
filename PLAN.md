@@ -102,10 +102,9 @@ existing remove policy. The worker's own session protects duplicates.
 
 **Done** — Comparison of file tags, origin metadata and candidates, with
 weighted penalties, track mapping, provider links and MusicBrainz searches.
-Discogs results have only been exercised with demo data.
 
-Accepting a reviewed MusicBrainz release through a private HTTP worker,
-[verified](worker/checks/worker_check.py) against repeats, changed sources,
+Accepting a reviewed release of any source in Beets through a private HTTP
+worker, [verified](worker/checks/worker_check.py) against repeats, changed sources,
 duplicates and imports killed at each stage. Matching a source again,
 including historical skips, for a fresh review that never imports by itself.
 Loading a release by link or ID when the search did not offer it. Repeating
@@ -125,7 +124,8 @@ of running unexpectedly later. Outcomes return through the report feed.
   number and edition. Explain the score using available Beets penalties.
 - Link to candidate releases and prefilled MusicBrainz searches by artist,
   album and catalog number. Accept a release UUID or release URL, preview it
-  and require confirmation. Display Discogs results when available.
+  and require confirmation. Beets alone ranks the sources, so Discogs results
+  can be accepted like those of MusicBrainz.
 - Support select, retry matching, import as-is, ignore without deleting, and
   defer. Retry transient provider failures with bounded backoff. Route
   duplicates to review before any replacement.
@@ -141,8 +141,9 @@ The stock Beets container ran the worker as a service beside `web`, with the
 server's plugin list and import policy. The UI image reached it over an
 internal network. Reviewed and automatic imports worked under the shared
 lock, automatic ones also while the UI was down. Provider responses were
-offline. Discogs was loaded but unreachable, so its candidates have still
-only been exercised with demo data.
+offline. Real Discogs candidates have since been shown on the server. The
+Discogs plugin has imported a release from a canned response, but not yet one
+from the live service, which needs a token.
 
 - **Duplicates** — With `duplicate_action: remove`, a watcher import replaced
   an album and the report said only that it was imported. Use `skip`, which

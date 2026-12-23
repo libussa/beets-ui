@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Import, request } from './Accept'
-import { type AlbumDetails, type Candidate, duration, type Job, megabytes, timestamp, title } from './data'
+import { type AlbumDetails, type Candidate, chosen, duration, type Job, megabytes, timestamp, title } from './data'
 
 type Tracks = AlbumDetails['items']
 type Download = { items: Tracks; size: number; unread: string[] }
@@ -185,7 +185,7 @@ function Against({
         <a className="release" href={'#library/' + id}>
           Album #{id}, {title(album)}
         </a>
-        {album.release_id && album.release_id === match?.release_id && ' is the same MusicBrainz release.'}
+        {album.release_id && album.release_id === match?.release_id && ' is the same release.'}
       </p>
       <Facts left={{ ...told, name: 'Download', files: download, added: 'New' }} right={side(album)} />
       <TrackLists left={download.items} right={album.items} names={['the download', 'the library']} />
@@ -237,7 +237,7 @@ function Answer({
       label={label}
       confirm={danger ? 'Import and replace' : 'Import'}
       danger={danger}
-      send={() => request(job, match ? 'accept' : 'as-is', { release: match?.release_id, existing })}
+      send={() => request(job, match ? 'accept' : 'as-is', { release: match?.release_id, provider: match?.provider, existing })}
       accepted={accepted}
     >
       Import {count} {count === 1 ? 'file' : 'files'} as{' '}
@@ -254,10 +254,8 @@ export function Duplicates({ job, accepted }: { job: Job; accepted: ((attempt: s
   const download = useRead<Download>(`/api/jobs/${job.id}/files`, job.id)
   const releases = job.candidates.filter((match) => match.release_id && match.missing && match.extra)
   const asIs = !!job.as_is?.title
-  const [chosen, setChosen] = useState(
-    job.decision !== 'as-is' && releases.some((match) => match.release_id === job.release_id) ? job.release_id! : '',
-  )
-  const match = releases.find((match) => match.release_id === chosen) || null
+  const [picked, setPicked] = useState(job.decision === 'as-is' ? -1 : releases.findIndex((match) => chosen(job, match)))
+  const match = releases[picked] || null
   const importing = job.comparable && (match || asIs) ? accepted : null
   return (
     <section className="matches duplicates match-data">
@@ -268,13 +266,13 @@ export function Duplicates({ job, accepted }: { job: Job; accepted: ((attempt: s
       {importing && releases.length + Number(asIs) > 1 && (
         <label>
           Import as{' '}
-          <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
-            {releases.map((match) => (
-              <option key={match.release_id} value={match.release_id!}>
-                {[match.title, match.year, match.country, match.label, match.edition].filter(Boolean).join(' · ')}
+          <select value={picked} onChange={(event) => setPicked(Number(event.target.value))}>
+            {releases.map((match, index) => (
+              <option key={index} value={index}>
+                {[match.title, match.year, match.country, match.label, match.edition, match.provider].filter(Boolean).join(' · ')}
               </option>
             ))}
-            {asIs && <option value="">Current tags, no release</option>}
+            {asIs && <option value={-1}>Current tags, no release</option>}
           </select>
         </label>
       )}

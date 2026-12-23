@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import re
 import sqlite3
 from datetime import datetime
 from functools import partial
@@ -40,6 +41,19 @@ def held(value):
     return {"until": until}
 
 
+def named(value):
+    """A release to load, as an ID or a link, and its provider. Beets reads the
+    links. Another provider can mistake a MusicBrainz ID for one of its own."""
+    if value is None:
+        return None, None
+    try:
+        return str(UUID(exact(value, str))), "MusicBrainz"
+    except ValueError:
+        if not re.fullmatch(r"https?://\S{1,500}", value):
+            raise
+        return value, None
+
+
 def arguments(operation, body):
     """What the worker needs for one operation. Raises on anything unexpected."""
     match operation:
@@ -56,13 +70,15 @@ def arguments(operation, body):
         case "hold":
             return exact(body["job"], str), held(body["hold"])
         case "accept":
-            release = str(UUID(body["release"]))
-            return exact(body["job"], str), release, existing(body.get("existing"))
+            release = exact(body["release"], str)
+            provider = exact(body.get("provider", "MusicBrainz"), str)
+            old = existing(body.get("existing"))
+            return exact(body["job"], str), release, provider, old
         case "as-is" if not body.get("release"):
-            return exact(body["job"], str), None, existing(body.get("existing"))
+            old = existing(body.get("existing"))
+            return exact(body["job"], str), None, None, old
         case "retry" if not body.get("existing"):
-            release = body.get("release")
-            return exact(body["job"], str), release and str(UUID(release))
+            return exact(body["job"], str), *named(body.get("release"))
     raise ValueError
 
 
