@@ -928,8 +928,9 @@ def scanning():
     assert [
         (g["reason"], [a["title"] for a in g["albums"]]) for g in result["duplicates"]
     ] == [
-        ("release", ["Copy 1", "Copy 2", "Copy 3"]),
+        ("release", ["Copy 1", "Copy 2"]),
         ("name", ["L\u00e9 Nom!", "le nom"]),
+        ("edition", ["Copy 1", "Copy 2", "Copy 3"]),
     ]
     assert [
         (f["folder"], f["audio"], f["files"], f["size"]) for f in result["folders"]
@@ -1119,7 +1120,6 @@ def refreshing():
     assert preview["unmatched"] == [1]
     changes = [(change["field"], change["tracks"]) for change in preview["changes"]]
     assert sorted(changes) == [("tracktotal", [0]), ("year", []), ("year", [0])]
-    catalog["releases"][ids["Cut"]] = "error"
     lib = Library(str(config / "test.db"), "/music")
     _, extra = sorted(lib.get_album(cut).items(), key=lambda item: item.track)
     kept = dict(extra), extra.filepath.read_bytes()
@@ -1130,6 +1130,7 @@ def refreshing():
     extra = lib.get_item(extra.id)
     assert (dict(extra), extra.filepath.read_bytes()) == kept
     assert compare(cut)["status"] == "same"
+    catalog["releases"][ids["Cut"]] = "error"
     restart()
     assert compare(cut)["reason"] == "provider_failure"
     # Writing would also change another name of the same file.

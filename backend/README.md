@@ -327,7 +327,8 @@ still be working on them. The result is kept in the feed as `scan`.
   title, or the same MusicBrainz release group. The last are often editions
   kept on purpose. A name shared by albums of different release groups does
   not count. Discogs albums have no usable group, so only their release and
-  name are compared.
+  name are compared. Copies of one release are a group of their own, and are
+  listed again among the other editions of the album.
 - **Unused files** — Lists audio anywhere and all files in folders without an
   album. Other files beside an album are only counted. Hidden files and
   folders are skipped, and links to folders are not followed.

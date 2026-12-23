@@ -105,7 +105,8 @@ def named(row):
 
 
 def duplicates(albums):
-    """Albums that may be the same one, in groups, with the strongest reason."""
+    """Albums that may be the same one, in groups. Copies of one release are a
+    group of their own, also when it has other editions in the library."""
     alike = defaultdict(list)
     for row in albums:
         if row["mb_albumid"]:
@@ -115,24 +116,25 @@ def duplicates(albums):
         if name := named(row):
             alike["name", name].append(row)
     groups = {row["id"]: {row["id"]} for row in albums}
-    reasons = defaultdict(set)
+    result = []
     for (reason, _), found in alike.items():
         # One name can be two albums, when MusicBrainz tells them apart.
-        if reason == "name" and all(map(edition_of, found)):
+        if len(found) < 2 or reason == "name" and all(map(edition_of, found)):
             continue
-        if len(found) > 1:
-            joined = set().union(*(groups[row["id"]] for row in found))
-            for key in joined:
-                groups[key] = joined
-                reasons[key].add(reason)
-    rows = {row["id"]: row for row in albums}
-    order = ("release", "name", "edition")
-    result = []
-    for group in {min(group): group for group in groups.values()}.values():
-        if len(group) > 1:
-            reason = min(set().union(*(reasons[key] for key in group)), key=order.index)
-            found = sorted((rows[key] for key in group), key=lambda r: r["added"] or 0)
+        if reason == "release":
             result.append((reason, found))
+        joined = set().union(*(groups[row["id"]] for row in found))
+        for key in joined:
+            groups[key] = joined
+    rows = {row["id"]: row for row in albums}
+    for group in {min(group): group for group in groups.values()}.values():
+        found = [rows[key] for key in group]
+        if len({row["mb_albumid"] or row["id"] for row in found}) > 1:
+            # Only what holds for all of them
+            alone = len({*map(named, found)}) == 1 and not all(map(edition_of, found))
+            result.append(("name" if alone else "edition", found))
+    order = ("release", "name", "edition")
+    result = [(why, sorted(g, key=lambda r: r["added"] or 0)) for why, g in result]
     result.sort(key=lambda g: (order.index(g[0]), named(g[1][0]) or ("", "")))
     return result
 

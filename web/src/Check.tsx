@@ -165,7 +165,7 @@ function Findings({ result, changed }: { result: Result; changed: string }) {
           name="Duplicate albums"
           note="Albums that are in the library more than once. Other editions are often kept on purpose. Open one to compare them. To delete an album, open it from the comparison."
           found={result.duplicates}
-          row={(group) => <Same key={group.albums[0].id} group={group} changed={changed} />}
+          row={(group) => <Same key={group.reason + group.albums[0].id} group={group} changed={changed} />}
         />
       )}
       <Section

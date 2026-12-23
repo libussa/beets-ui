@@ -304,6 +304,9 @@ export function Pair({ ids, changed }: { ids: [number, number]; changed: string 
   if (!left || !right) return <p>Album #{lost} is no longer in the library.</p>
   return (
     <div className="duplicates match-data">
+      {left.release_id && right.release_id && (
+        <p>{left.release_id === right.release_id ? 'Both are the same release.' : 'These are different releases.'}</p>
+      )}
       <Facts left={side(left)} right={side(right)} />
       <TrackLists left={left.items} right={right.items} names={['#' + left.id, '#' + right.id]} />
       {[left, right].map((album) => (
