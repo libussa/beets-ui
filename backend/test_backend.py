@@ -1,0 +1,120 @@
+import json
+
+import httpx
+import pytest
+
+from .app import app
+from .proof_feed import convert
+from .state import Store
+
+
+def test_replay_and_restart(tmp_path):
+    feed = tmp_path / "feed"
+    feed.mkdir()
+    db = tmp_path / "app.sqlite"
+    report = feed / "first.json"
+    job = {"id": "first", "source": "/downloads/A", "history": [{"status": "matching"}]}
+    report.write_text(json.dumps(job))
+    store = Store(db, feed)
+    store.poll()
+    job["history"].append({"status": "needs_review", "reason": "weak"})
+    report.write_text(json.dumps(job))
+    store.poll()
+    store.poll()
+    store.db.close()
+    # The producer may be offline, or a later report may be invalid.
+    report.write_text(json.dumps({**job, "history": [{"status": "imported"}]}))
+    recovered = Store(db, feed)
+    recovered.poll()
+    assert recovered.data["health"]["errors"] == 1
+    [row] = recovered.data["jobs"]
+    assert row["status"] == "needs_review" and row["album_id"] is None
+    assert len(row["history"]) == 2
+    recovered.db.close()
+
+
+def test_proof_skip_duplicate_and_retry():
+    def event(kind, **extra):
+        return json.dumps(dict(event=kind, source="A", fingerprint="same", **extra))
+
+    start = event("import_task_start", requested=None)
+    apply = event(
+        "import_task_choice", action="APPLY", recommendation="strong", candidates=[]
+    )
+    rows = convert(
+        [
+            start,
+            event(
+                "import_task_choice",
+                action="SKIP",
+                reason="no_match",
+                recommendation="none",
+                candidates=[],
+            ),
+            start,
+            apply,
+            event("duplicate", albums=[3]),
+            start,
+            event("provider_failure"),
+            start,
+            apply,
+            event("album_imported", album_id=4, release="x"),
+            event("no_task"),
+        ]
+    )
+    assert [r["history"][-1]["status"] for r in rows] == [
+        "needs_review",
+        "duplicate",
+        "failed",
+        "imported",
+    ]
+    assert [r.get("album_id") for r in rows] == [None, None, None, 4]
+
+
+@pytest.fixture
+async def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("BEETS_UI_DB", str(tmp_path / "db"))
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as api:
+        yield api
+
+
+@pytest.mark.anyio
+async def test_snapshot_is_not_an_import_receipt(tmp_path, monkeypatch, client):
+    monkeypatch.delenv("BEETS_UI_DEMO", raising=False)
+    monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
+    at = "2026-01-02T00:00:00Z"
+    skip = {
+        "id": "skip",
+        "source": "A",
+        "history": [{"status": "needs_review", "reason": "possible_match"}],
+        "duplicates": [3],
+    }
+    (tmp_path / "library.json").write_text(
+        json.dumps({"at": at, "albums": [{"id": 3, "added": at}], "skips": [skip]})
+    )
+    art = tmp_path / "art"
+    art.mkdir()
+    name = "a" * 64 + ".jpg"
+    (art / name).write_bytes(b"image")
+    bad = "b" * 64 + ".jpg"
+    (art / bad).symlink_to(tmp_path / "db")
+    async with app.router.lifespan_context(app):
+        data = (await client.get("/api/state")).json()
+        assert data["albums"][0]["id"] == 3
+        [row] = data["jobs"]
+        assert row["status"] == "needs_review" and row["current"]
+        assert (await client.get("/api/art/" + name)).content == b"image"
+        assert (await client.get("/api/art/" + bad)).status_code == 404
+        assert (await client.post("/api/state")).status_code == 405
+
+
+@pytest.mark.anyio
+async def test_demo_is_isolated(monkeypatch, tmp_path, client):
+    monkeypatch.setenv("BEETS_UI_DEMO", "1")
+    async with app.router.lifespan_context(app):
+        data = (await client.get("/api/state")).json()
+        assert data["demo"] and data["jobs"] and data["albums"]
+    assert not list(tmp_path.iterdir())
