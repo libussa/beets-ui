@@ -373,7 +373,7 @@ class Store:
                             raise ValueError
                     elif Job.model_validate_json(body).id != path.stem:
                         raise ValueError
-                except (ValueError, OSError):
+                except ValueError, OSError:
                     errors += 1
                     continue
                 self.db.execute(

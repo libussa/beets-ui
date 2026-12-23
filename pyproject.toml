@@ -1,11 +1,14 @@
 [project]
 name = "beets-ui"
-version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = ["fastapi>=0.135", "httpx>=0.28", "uvicorn>=0.34"]
+version = "0"  # A release tag names the version of the image.
+requires-python = ">=3.15"
+dependencies = ["fastapi>=0.135", "httpx2>=2.18", "uvicorn>=0.34"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.11"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend"]
+
+[tool.ruff.per-file-target-version]
+"worker/**" = "py312"  # It runs inside the Beets image.

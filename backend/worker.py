@@ -2,7 +2,7 @@
 
 import os
 
-import httpx
+import httpx2
 from fastapi import HTTPException
 from pydantic_core import to_jsonable_python
 
@@ -15,13 +15,13 @@ class Worker:
         token = os.getenv("BEETS_UI_WORKER_TOKEN", "")
         headers = {"Authorization": f"Bearer {token}"}
         try:
-            async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            async with httpx2.AsyncClient(timeout=10, trust_env=False) as client:
                 return await client.request(
                     method, f"{self.url}/{path}", headers=headers, **options
                 )
-        except httpx.ConnectError as error:
+        except httpx2.ConnectError as error:
             raise HTTPException(503, "worker_unavailable") from error
-        except httpx.HTTPError as error:
+        except httpx2.HTTPError as error:
             raise HTTPException(504, "worker_unknown") from error
 
     async def held(self):

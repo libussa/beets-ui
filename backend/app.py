@@ -97,7 +97,7 @@ async def lifespan(app):
         while not shutdown.is_set():
             try:
                 importer = "held" if await app.state.worker.held() else "free"
-            except (HTTPException, ValueError, KeyError):
+            except HTTPException, ValueError, KeyError:
                 importer = "down"
             if importer != app.state.importer:
                 app.state.importer = importer

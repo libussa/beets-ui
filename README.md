@@ -135,7 +135,7 @@ next is in [PLAN.md](PLAN.md).
 
 ## Develop and test
 
-Use Python 3.12 or newer, uv and Node 22.12 or newer. From the repository
+Use uv, which brings its own Python 3.15, and Node 22.12 or newer. From the repository
 root, install and build the frontend.
 
 ```bash

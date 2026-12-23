@@ -2,7 +2,7 @@ import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import httpx2
 import pytest
 from fastapi import HTTPException
 from pydantic_core import to_jsonable_python
@@ -41,8 +41,8 @@ def test_replay_and_restart(tmp_path):
 async def client(monkeypatch, tmp_path):
     monkeypatch.setenv("BEETS_UI_DB", str(tmp_path / "db"))
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://test"
     ) as api:
         yield api
 
@@ -424,19 +424,19 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
     monkeypatch.delenv("BEETS_UI_WORKER", raising=False)
     monkeypatch.setenv("BEETS_UI_FEED", str(tmp_path))
     answers = {
-        "albums": httpx.Response(200, json={"albums": []}),
-        "albums/1": httpx.Response(404, json={}),
-        "albums/1/art": httpx.Response(
+        "albums": httpx2.Response(200, json={"albums": []}),
+        "albums/1": httpx2.Response(404, json={}),
+        "albums/1/art": httpx2.Response(
             200, content=b"x", headers={"content-type": "image/png"}
         ),
-        "albums/2/art": httpx.Response(
+        "albums/2/art": httpx2.Response(
             200, content=b"x", headers={"content-type": "text/html"}
         ),
-        "albums/2": httpx.Response(503, json={}),
-        "files/abc": httpx.Response(200, json={"items": [], "size": 0}),
-        "repairs/1": httpx.Response(200, json={"cover": None, "find": None}),
-        "refresh/1": httpx.Response(200, json={"refresh": None}),
-        "scan": httpx.Response(200, json={"running": True}),
+        "albums/2": httpx2.Response(503, json={}),
+        "files/abc": httpx2.Response(200, json={"items": [], "size": 0}),
+        "repairs/1": httpx2.Response(200, json={"cover": None, "find": None}),
+        "refresh/1": httpx2.Response(200, json={"refresh": None}),
+        "scan": httpx2.Response(200, json={"running": True}),
     }
     seen = []
 
@@ -508,7 +508,7 @@ async def test_pausing_follows_the_worker(monkeypatch, tmp_path, client):
         assert (method, path) == ("GET", "pause")
         if not answers:
             raise HTTPException(503, "worker_unavailable")
-        return httpx.Response(200, json=answers.pop(0))
+        return httpx2.Response(200, json=answers.pop(0))
 
     monkeypatch.setattr("backend.worker.Worker.call", call)
     monkeypatch.setattr("backend.worker.Worker.reach", reach)
