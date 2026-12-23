@@ -1,5 +1,4 @@
 /.bench/
-/HANDOFF.md
 /.venv/
 .env
 .env.*

@@ -8,7 +8,6 @@ from fastapi import HTTPException
 from pydantic_core import to_jsonable_python
 
 from .app import app
-from .proof_feed import convert
 from .state import Decision, Job, Removal, Store, holds, state, triage
 
 
@@ -35,44 +34,6 @@ def test_replay_and_restart(tmp_path):
     assert row["status"] == "needs_review" and row["album_id"] is None
     assert len(row["history"]) == 2
     recovered.db.close()
-
-
-def test_proof_skip_duplicate_and_retry():
-    def event(kind, **extra):
-        return json.dumps(dict(event=kind, source="A", fingerprint="same", **extra))
-
-    start = event("import_task_start", requested=None)
-    apply = event(
-        "import_task_choice", action="APPLY", recommendation="strong", candidates=[]
-    )
-    rows = convert(
-        [
-            start,
-            event(
-                "import_task_choice",
-                action="SKIP",
-                reason="no_match",
-                recommendation="none",
-                candidates=[],
-            ),
-            start,
-            apply,
-            event("duplicate", albums=[3]),
-            start,
-            event("provider_failure"),
-            start,
-            apply,
-            event("album_imported", album_id=4, release="x"),
-            event("no_task"),
-        ]
-    )
-    assert [r["history"][-1]["status"] for r in rows] == [
-        "needs_review",
-        "duplicate",
-        "failed",
-        "imported",
-    ]
-    assert [r.get("album_id") for r in rows] == [None, None, None, 4]
 
 
 @pytest.fixture

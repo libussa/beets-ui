@@ -8,7 +8,7 @@ library database or download tree. There is no built-in authentication.
 ## Exercise the integration locally
 
 Run from the repository root. Start a fresh, offline Beets 2.15.0 container
-with the pinned proof image and synthetic files. Worker checks run beside it
+with the pinned image and synthetic files. Worker checks run beside it
 in their own containers. The observer check asserts a weak
 skip, a provider outage, an empty result, a successful import and a duplicate skip, then checks
 the album snapshot and historical skips. All output stays in the ignored
@@ -31,15 +31,6 @@ For the API tests, use a private temporary directory.
 mkdir -p .bench/pytest && TMPDIR="$PWD/.bench/pytest" uv run --locked python -m pytest -q
 ```
 
-To inspect an existing serial [proof](../proof/README.md) run, convert its
-log once into a **new** directory. Use that directory as the feed with its
-own DB. A proof log lacks timestamps, source tags and artwork. Line numbers
-preserve attempt order. A no-task event does not establish a new attempt.
-
-```bash
-uv run --locked python -m backend.proof_feed .bench/proof/run.XXXXXX/config/events.jsonl .bench/proof/run.XXXXXX/feed
-```
-
 ## Beets side
 
 [The check](../observer/check.py) demonstrates loading the inbox plugin
@@ -49,8 +40,7 @@ Beets. It writes one JSON file per album attempt in `BEETS_UI_FEED`
 full updated history. Keep this directory available during UI downtime.
 The plugin does not change choices, duplicate handling, locking or watcher
 policy. **An existing remove policy can still remove albums.** Use disposable
-bench data and a skip policy for testing. Live integration requires separate
-approval.
+bench data and a skip policy for testing.
 
 The plugin observes matching and choice. It records source tags, the
 presence of origin.yaml, ranked candidates, track mappings and penalties.

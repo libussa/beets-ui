@@ -1,4 +1,4 @@
-"""Worker check inside the isolated proof image, using synthetic data only."""
+"""Worker check inside the pinned Beets image, using synthetic data only."""
 
 import fcntl
 import json
@@ -19,9 +19,8 @@ from pathlib import Path
 from uuid import UUID
 
 from beets.library import Item, Library
-from bench import file_hashes, snapshot
 from mutagen.flac import FLAC
-from synthetic import release, source
+from synthetic import file_hashes, release, snapshot, source
 
 config = Path("/config")
 feed = config / "inbox"

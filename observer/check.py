@@ -1,4 +1,4 @@
-"""Integration check inside the isolated proof image, using synthetic data only."""
+"""Integration check inside the pinned Beets image, using synthetic data only."""
 
 import json
 import os

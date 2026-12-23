@@ -6,58 +6,31 @@ Do not build a library selector, shared multi-library database or cross-library
 jobs.
 
 **Status** — Everything up to v0.5 and the four features of
-[v1.0](#v10--maintain-one-library) are built, tested on the local bench and
-installed on the live server since December 2026. What is left for v1.0 is
+[v1.0](#v10--maintain-one-library) are built and in use since December
+2026. What is left for v1.0 is
 listed there: use it on real albums, restore a backup once, and
 [productionize](#productionize). See the [run instructions](README.md), [observer and worker
-notes](backend/README.md) and [proof results](proof/README.md).
+notes](backend/README.md).
 
-## Milestone 1 — Prove the Beets integration
+## How it works with Beets
 
-The [offline proof](proof/README.md) runs Beets 2.15.0 against generated
-FLACs and controlled provider responses. It keeps matching, ranking, file
-operations and tagging inside Beets. Use disposable libraries for testing.
+A first proof ran Beets 2.15.0 against generated FLACs and controlled provider
+answers. It settled these points, which the [checks](observer/check.sh) cover
+since.
+
+- Beets keeps matching, ranking, tagging and file operations. A custom
+  `ImportSession` with `choose_match()` and `get_duplicate_action()` makes the
+  choices, and listeners record what happens. There is no terminal scraping
+  and no process that waits for a browser.
+- `--search-id` only restricts the search. Stock quiet import still skips a
+  weak release that was asked for, so the session accepts it explicitly.
+- The choice event comes before duplicate handling. A choice is provisional
+  until Beets reports `album_imported`.
+- Beets can exit with success after a provider failure, an empty result, a
+  skip or an import. Only the events tell them apart.
+- These are internal APIs. Check them again for every Beets version.
+
 Keep real music, metadata, credentials and database files out of Git.
-
-### Proof checklist
-
-1. **Capture a decision.** Observe `import_task_start`, `import_task_choice`
-   and `album_imported`. For a weak match, capture recommendation, ranked
-   release IDs, distances, differences and track mapping. Save a reviewable
-   result, leave the library unchanged and let the next task run.
-2. **Apply a manual selection.** End the first process. Start a targeted
-   import using a chosen MusicBrainz release ID. Prove a weak recommendation
-   can be explicitly accepted. `--search-id` restricts the search and does
-   not itself guarantee acceptance. Verify the actual applied release and
-   mapping. If the source changed or the release disappeared, return to review.
-3. **Preserve plugin behaviour.** Compare origin-derived search fields, tag
-   changes, paths, artwork and companion files against the baseline. Check
-   interaction with `originquery` at both start and choice. Record any
-   untested provider behaviour separately.
-4. **Intercept duplicates before removal.** Identify the existing album and
-   stop for review. In a disposable copy, exercise the remove policy with
-   the interception enabled. Assert the original database rows and file
-   contents survive. A pass caused solely by the bench skip setting is
-   insufficient.
-5. **Verify success and recovery.** Auto-import a strong match, correlate the
-   resulting album ID with its source and verify files, tags and library rows.
-   Replay the job after a restart and confirm there is no second import.
-   Distinguish provider failure, no match, skip and successful import even
-   when the process exits successfully.
-
-**Decision from the proof** — Use a custom `ImportSession` with `choose_match()`
-and `get_duplicate_action()`. Listeners record the lifecycle. The choice event
-precedes duplicate handling, so an apply decision is provisional until Beets
-reports `album_imported`. Stock quiet import skipped the explicitly requested
-low-confidence release. The custom session applied it in a fresh process.
-Check the installed version before relying on internal APIs. Avoid terminal
-scraping and interactive processes waiting for a browser.
-
-**Exit criteria** — Document reproducible commands, observed outcomes, failed
-assertions and remaining limitations. Add compact regression tests for the five
-behaviours. Record the chosen integration mechanism and the smallest structured
-event and command formats that worked. Resolve any unsafe duplicate path before
-enabling unattended imports. No deployment is part of this milestone.
 
 ## Operating model
 
@@ -113,8 +86,7 @@ decisions under the write lock.
 quiet imports and watcher reports. An offline replay captured one duplicate
 and two imports with artwork. A restart with an empty feed recovered all
 three attempts from SQLite. The passive observer does not intercept an
-existing remove policy. The custom session in milestone 1 must protect
-duplicates before v0.2 enables actions.
+existing remove policy. The worker's own session protects duplicates.
 
 - Make **Inbox** the default view, focused on items needing attention. Add
   **Activity** for successful jobs, errors, timestamps and importer health.
@@ -125,8 +97,7 @@ duplicates before v0.2 enables actions.
   available candidates. Include a recent additions view. Reconcile existing
   skips conservatively.
 - Verify a skipped task never appears as imported and a UI restart recovers
-  pending reviews. Observe the existing watcher first. Any live watcher or
-  policy change requires separate explicit approval.
+  pending reviews. Observe the existing watcher first.
 
 ### v0.2 — Resolve imports
 
@@ -176,7 +147,7 @@ only been exercised with demo data.
 
 - **Duplicates** — With `duplicate_action: remove`, a watcher import replaced
   an album and the report said only that it was imported. Use `skip`, which
-  sends it to review. This changes the live server and needs approval.
+  sends it to review.
 - **Known gap** — The observer does not notice when only Discogs fails. The
   album is then reported as a weak or missing match and is not retried.
 
@@ -215,7 +186,7 @@ old album only after the new files are checked,
 folders and reused IDs.
 
 - **Policy** — A watcher import only waits for this choice with
-  `duplicate_action: skip`. Changing the live server needs approval.
+  `duplicate_action: skip`.
 - **Known gap** — After a replacement, the folder keeps the suffix from
   `%aunique{}`, and untracked files stay in the old folder.
 
@@ -269,7 +240,7 @@ Before calling it v1.0, also:
 
 Make the repository fit to publish, build and update without this bench.
 
-1. **Clean the repository** — Remove what only served the first proof, and
+1. **Clean the repository** — **Done.** Remove what only served the first proof, and
    anything private. Keep what the checks still use.
 2. **Refactor** — Review the code for duplication and files that do too much.
    Behaviour stays the same.
