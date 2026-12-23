@@ -40,8 +40,9 @@ def unfinished():
     return [r["id"] for r in reports() if r["history"][-1]["status"] not in SETTLED]
 
 
-def prepare(lib, album, revision):
-    """Report a new request, or return the one already made for this album."""
+def prepare(lib, album, revision, replaced_by=None):
+    """Report a new request, or return the one already made for this album. It can
+    name the album that replaces it, which must then still be complete."""
     for report in reports():
         same = (report["album_id"], report["revision"]) == (album, revision)
         if same and report["history"][-1]["status"] != "failed":
@@ -51,12 +52,16 @@ def prepare(lib, album, revision):
         raise Refused("unknown_album")
     if found["revision"] != revision:
         raise Refused("album_changed")
+    new = replaced_by and details(lib, replaced_by)
+    if replaced_by and not new:
+        raise Refused("replacement_missing")
     kept = ("artist", "title", "year", "format", "tracks", "size", "folders")
     report = {
         "id": PREFIX + uuid4().hex,
         "album_id": album,
         "revision": revision,
         **{name: found[name] for name in kept},
+        "replaced_by": new and {"album": replaced_by, "revision": new["revision"]},
         "left": [],
         "history": [],
     }
@@ -67,6 +72,24 @@ def prepare(lib, album, revision):
 def paths(lib, album):
     files = [located(lib, item.path) for item in album.items()]
     return files, [located(lib, album.artpath)] if album.artpath else []
+
+
+def others(lib, album):
+    """Every file the library uses for anything but this album."""
+    with connect(lib) as db:
+        rows = [
+            *db.execute("SELECT path FROM items WHERE album_id IS NOT ?", [album.id]),
+            *db.execute("SELECT artpath FROM albums WHERE id != ?", [album.id]),
+        ]
+    return [path for [path] in rows if path]
+
+
+def obstacle(lib, key, revision, sources):
+    """Why this album cannot be deleted as it was shown, or None."""
+    found = details(lib, key)
+    if not found or found["revision"] != revision:
+        return "album_changed"
+    return objection(lib, lib.get_album(key), sources)
 
 
 def objection(lib, album, sources):
@@ -82,11 +105,6 @@ def objection(lib, album, sources):
             return "source_in_library"
         if path.exists() and not os.access(path.parent, os.W_OK | os.X_OK):
             return "not_writable"
-    with connect(lib) as db:
-        others = [
-            *db.execute("SELECT path FROM items WHERE album_id IS NOT ?", [album.id]),
-            *db.execute("SELECT artpath FROM albums WHERE id != ?", [album.id]),
-        ]
     resolve = cache(os.path.realpath)
 
     def place(path):
@@ -94,22 +112,32 @@ def objection(lib, album, sources):
         return resolve(path.parent), path.name
 
     mine = {place(path) for path in files + art}
-    if any(place(located(lib, path)) in mine for [path] in others if path):
+    if any(place(located(lib, path)) in mine for path in others(lib, album)):
         return "shared_files"
     return None
+
+
+def complete(lib, album, revision):
+    """Whether this is still the album that was checked. An ID can be reused."""
+    found = details(lib, album)
+    return (
+        bool(found)
+        and found["revision"] == revision
+        and all(track["size"] for track in found["items"])
+    )
 
 
 def run(lib, key, sources):
     """Delete one album. Runs in its own process, holding the lock."""
     report = read(key)
-    found = details(lib, report["album_id"])
-    if not found or found["revision"] != report["revision"]:
-        emit(report, "failed", "album_changed")
+    if (new := report.get("replaced_by")) and not complete(lib, **new):
+        emit(report, "failed", "replacement_missing")
         return
-    album = lib.get_album(report["album_id"])
-    if reason := objection(lib, album, sources):
+    seen = report["album_id"], report["revision"]
+    if reason := obstacle(lib, *seen, sources):
         emit(report, "failed", reason)
         return
+    album = lib.get_album(report["album_id"])
     files, art = paths(lib, album)
     # What to look for afterwards, even if this process does not survive. In hex,
     # as a name that is not valid UTF-8 would make the report unreadable.

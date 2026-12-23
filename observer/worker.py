@@ -28,12 +28,13 @@ from uuid import UUID, uuid4
 from beets import config, logging, plugins, ui
 from beets.autotag.match import Recommendation
 from beets.dbcore.query import PathQuery
-from beets.importer import Action, DuplicateAction, ImportSession
+from beets.importer import Action, DuplicateAction, ImportAbortError, ImportSession
 from beets.importer.state import ImportState
 from beets.importer.tasks import ImportTaskFactory
 from beets.library import Item, ReadError
 from beetsplug import library, removal
 from beetsplug.inbox import (
+    AUDIO,
     FEED,
     as_is,
     base,
@@ -105,6 +106,36 @@ def stamped(lib, key):
     return item and item.get_album()
 
 
+def files(key):
+    """The audio files of a download, as they are now. Reads only their headers."""
+    job = next((job for job in [*attempts(), *skips()] if job["id"] == key), None)
+    if not job:
+        return None
+    parent = base([Path(folder) for folder in folders(job)])
+    tracks, unread = [], []
+    for folder in map(Path, covers(job)):
+        for path in folder.iterdir() if folder.is_dir() else ():
+            hidden = path.name.startswith(".") or path.is_symlink()
+            if hidden or path.suffix.lower() not in AUDIO or not path.is_file():
+                continue
+            name = os.path.relpath(path, parent)
+            try:
+                item = Item.from_path(os.fsencode(path))
+            except ReadError:
+                unread.append(library.shown(name))  # Beets leaves these out.
+                continue
+            tracks.append(library.track(item, path, name))
+    tracks.sort(key=lambda t: (t["disc"] or 0, t["track"] or 0, t["file"]))
+    size = sum(track["size"] or 0 for track in tracks)
+    return {"items": tracks, "size": size, "unread": sorted(unread)}
+
+
+def replaced(job):
+    """The album that an attempt was asked to replace, as the user saw it."""
+    existing = job.get("request", {}).get("existing")
+    return existing if isinstance(existing, dict) else None
+
+
 def reviewed(job, release):
     return next(
         (c for c in job.get("candidates", []) if c["release_id"] == release), None
@@ -147,6 +178,7 @@ class ReviewSession(ImportSession):
         self.release = job["request"]["release"]
         if self.operation == "accept":
             self.agreed = shown(reviewed(job, self.release))
+        self.existing = job["request"].get("existing")
         self.reason = None
         self.imported = None
 
@@ -213,7 +245,24 @@ class ReviewSession(ImportSession):
         return None
 
     def get_duplicate_action(self, task, found_duplicates):
-        return DuplicateAction.SKIP  # Whatever the configured policy
+        """Never the configured policy. Beets would delete the old album before it
+        copies the new one, so a replacement keeps both until that is done."""
+        known = {album.id for album in found_duplicates} <= {*self.job["duplicates"]}
+        return DuplicateAction.KEEP if self.existing and known else DuplicateAction.SKIP
+
+    def separate(self, lib, task):
+        """Stop before any file is copied into the folder of another album, where
+        the new cover would overwrite the old one."""
+        album = task.album
+        taken = {
+            os.path.realpath(library.located(lib, path).parent)
+            for path in removal.others(lib, album)
+        }
+        for item in task.imported_items():
+            if os.path.realpath(Path(os.fsdecode(item.destination())).parent) in taken:
+                album.remove(delete=False)
+                emit(self.job, "duplicate", "same_folder")
+                raise ImportAbortError
 
 
 def run(lib, key):
@@ -231,10 +280,10 @@ def bring(lib, key):
     for earlier in attempts():
         if covers(earlier) & covers(job) and (album := added(lib, earlier)):
             done = earlier["history"][-1]["status"] == "imported"
-            outcome = (
-                ("duplicate", "duplicate") if done else ("failed", "partial_import")
-            )
-            emit(job, *outcome, duplicates=[album.id])
+            if done:  # The same download, so there is nothing to choose between.
+                emit(job, "duplicate", "duplicate", duplicates=[album.id], content=None)
+            else:
+                emit(job, "failed", "partial_import", duplicates=[album.id])
             return
     # Beets treats a source the library already names as a reimport and replaces
     # those rows. An interrupted import leaves such rows, stamped by us.
@@ -255,6 +304,12 @@ def bring(lib, key):
     if not all(Path(folder).is_dir() for folder in folders(job)):
         emit(job, "needs_review", "source_missing", content=None)
         return
+    if old := replaced(job):
+        # Better to find out now than with both albums in the library.
+        sources = {folder for earlier in attempts() for folder in covers(earlier)}
+        if reason := removal.obstacle(lib, old["album"], old["revision"], sources):
+            emit(job, "duplicate", reason)
+            return
     release = job["request"]["release"]
     incremental = config["import"]["incremental"].get(bool)
     config["threaded"] = False
@@ -338,7 +393,8 @@ def settle(lib, key):
     if len(items) == count and all(intact(lib, item, expected) for item in items):
         reason = None if "receipt" in job else "recovered"
         release = release or album.mb_albumid or None
-        emit(job, "imported", reason, album_id=album.id, release_id=release)
+        fields = {"album_id": album.id, "release_id": release, "duplicates": []}
+        emit(job, "imported", reason, **fields)
     else:
         emit(job, "failed", "partial_import", duplicates=[album.id])
 
@@ -372,9 +428,12 @@ class Worker:
         self.stopping = True
         self.queue.put(None)
 
-    def request(self, operation, key, release=None, automatic=False):
-        """Queue an attempt, once per job. A retry can load one named release."""
+    def request(self, operation, key, release=None, existing=None, automatic=False):
+        """Queue an attempt, once per job. A retry can load one named release. To
+        import a duplicate, say what happens to the album already there."""
         request = {"job": key, "operation": operation, "release": release}
+        if existing:
+            request["existing"] = existing
         with self.deciding:
             jobs = attempts()
             for job in jobs:
@@ -389,8 +448,12 @@ class Worker:
                 raise Refused("superseded")
             status = job["history"][-1]["status"]
             if operation != "retry":
-                if status not in ("needs_review", "failed") or not job.get("content"):
+                expected = ("duplicate",) if existing else ("needs_review", "failed")
+                if status not in expected or not job.get("content"):
                     raise Refused("not_reviewable")
+                replacing = existing not in (None, "keep")
+                if replacing and existing["album"] not in job["duplicates"]:
+                    raise Refused("unknown_album")
                 if release and not reviewed(job, release):
                     raise Refused("unknown_release")
                 # Every untitled album would look like a duplicate of the first.
@@ -409,7 +472,7 @@ class Worker:
                 "request": request,
                 "decision": DECISIONS[operation],
                 "release_id": release if operation == "accept" else None,
-                "duplicates": [],
+                "duplicates": job["duplicates"] if existing else [],
                 # Automatic ones in a row. A request from the user starts over.
                 "retries": job.get("retries", 0) + 1 if automatic else 0,
                 "history": [],
@@ -417,6 +480,7 @@ class Worker:
             attempt.pop("receipt", None)
             attempt.pop("retry_at", None)
             attempt.pop("hold", None)
+            attempt.pop("removal", None)
             emit(attempt, "queued")
             self.queue.put(attempt["id"])
             return attempt["id"]
@@ -427,6 +491,26 @@ class Worker:
             if new:
                 self.queue.put(key)
             return key
+
+    def replace(self, key):
+        """Queue the deletion of the album a verified import replaces. After a
+        crash both stay, and the user can delete the old one from the library."""
+        job = read(key)
+        old = replaced(job)
+        # Without a receipt, some plugins may not have finished their work.
+        if not old or not job.get("album_id") or "receipt" not in job:
+            return
+        with self.deciding:
+            try:
+                removed, new = removal.prepare(
+                    self.lib, old["album"], old["revision"], job["album_id"]
+                )
+            except (Refused, sqlite3.Error, OSError) as error:
+                log.warning(f"Kept the replaced album ({type(error).__name__})")
+                return
+            publish(key + ".json", {**job, "removal": removed})
+            if new:
+                self.queue.put(removed)
 
     def hold(self, key, hold):
         """Hold back automatic retries, until a time or for good, or release them."""
@@ -540,6 +624,8 @@ class Worker:
                     check=False,
                 )
                 self.settle(key)
+                # Still under the lock, so the new album is the one just checked.
+                self.replace(key)
             job = read(key)
             if job.get("retries") and lookup_failed(job):
                 # The provider may be down for every album, so do not try them all.
@@ -559,7 +645,11 @@ def handler(worker, token):
                 return self.reply(401, error="unauthorized")
             url = urlsplit(self.path)
             try:
-                answer = library.get(worker.lib, url.path, dict(parse_qsl(url.query)))
+                if url.path.startswith("/files/"):
+                    answer = files(url.path.removeprefix("/files/"))
+                else:
+                    params = dict(parse_qsl(url.query))
+                    answer = library.get(worker.lib, url.path, params)
             except (ValueError, TypeError, OverflowError):
                 return self.reply(400, error="invalid_request")
             except (sqlite3.Error, OSError) as error:
@@ -599,11 +689,19 @@ def handler(worker, token):
                     raise TypeError
                 if release or operation == "accept":
                     release = str(UUID(release))
+                existing = body.get("existing")
+                if existing not in (None, "keep"):
+                    album, revision = existing["album"], existing["revision"]
+                    if type(album) is not int or not isinstance(revision, str):
+                        raise TypeError
+                    existing = {"album": album, "revision": revision}
+                if existing and operation not in ("accept", "as-is"):
+                    raise ValueError
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, error="invalid_request")
             if operation == "hold":
                 return self.answer(worker.hold, key, hold)
-            self.answer(worker.request, operation, key, release)
+            self.answer(worker.request, operation, key, release, existing)
 
         def answer(self, action, *args):
             try:
@@ -640,6 +738,19 @@ class WorkerPlugin(plugins.BeetsPlugin):
             }
         )
         self.register_listener("import_task_created", self.created)
+        self.early_import_stages = [self.added]
+
+    def added(self, session, task):
+        if isinstance(session, ReviewSession) and session.existing:
+            session.separate(session.lib, task)
+            # Later stages can still change a field that the path uses.
+            copy = task.manipulate_files
+
+            def checked(*args, **kwargs):
+                session.separate(session.lib, task)
+                copy(*args, **kwargs)
+
+            task.manipulate_files = checked
 
     def created(self, session, task):
         return session.join(task) if isinstance(session, ReviewSession) else None

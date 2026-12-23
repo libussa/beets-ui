@@ -144,8 +144,9 @@ between that hash and the copy is not detected.
 
 The import always copies, or reflinks if configured. It ignores `move`,
 `delete`, `link`, `hardlink` and the convert plugin's `delete_originals`, so
-downloads stay as they are. Duplicates
-are always skipped, whatever `duplicate_action` says. A source that library
+downloads stay as they are. A duplicate returns to review, whatever
+`duplicate_action` says, until you
+[choose what happens to it](#keep-or-replace-a-duplicate). A source that library
 entries already name is refused, because Beets would replace them.
 
 As-is keeps the tags on disk, read again after the lookup because plugins
@@ -209,6 +210,38 @@ stay in the music directory.
 ```bash
 beet remove -a id:ALBUM_ID
 ```
+
+## Keep or replace a duplicate
+
+Importing a reported duplicate needs an answer about the album already in
+the library. `/accept` and `/as-is` then take `"existing": "keep"`, or
+`"existing": {"album": ID, "revision": HASH}` to replace that album as it was
+shown. `GET /files/JOB` reads the audio quality of the download from disk,
+to compare with `/albums/ID`. It names files that Beets cannot read, which
+an import leaves out, under `unread`.
+
+A watcher only reports a duplicate for review with `duplicate_action: skip`.
+Reports from before this release need a new match first. If an album you were
+not shown is a duplicate as well, the download returns to review.
+
+Both albums are in the library until a replacement is done:
+
+1. The worker checks that the old album is unchanged and can be deleted.
+2. It imports the new album beside it and checks every file, as for any
+   other import.
+3. It then deletes the old album, with all the checks
+   [described below](#delete-an-album), if the new one is still complete.
+
+Beets' own `remove` policy deletes the old files before it copies the new
+ones, so the worker never uses it. If anything fails or stops before step 3,
+the old album stays. After a crash the worker does not go on by itself, and
+you delete the old album from the library.
+
+Both need separate folders, as a new cover would overwrite the old one. The
+path format must contain `%aunique{}`, which Beets' default has. It can add
+nothing when the new release lacks the field that tells them apart, and the
+worker then imports nothing. After a replacement, the folder keeps the suffix
+that `%aunique{}` gave it until you run `beet move`.
 
 ## Browse the library
 

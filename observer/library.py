@@ -141,6 +141,17 @@ def revision(album, items, files):
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
 
+def track(item, path, name):
+    """One track in the library, or in a download it can be compared with."""
+    fields = ("disc", "track", "title", "artist", "length", "format")
+    fields += ("bitrate", "samplerate", "bitdepth")
+    return {
+        "file": shown(name),
+        "size": size(path),  # None when the file is missing
+        **{field: item[field] or None for field in fields},
+    }
+
+
 def details(lib, key):
     with connect(lib) as db:
         db.execute("BEGIN")
@@ -152,24 +163,15 @@ def details(lib, key):
         return None
     files = [located(lib, item["path"]) for item in items]
     tracks = [
-        {
-            "file": shown(file.name),
-            "size": size(file),  # None when the file is missing
-            **{
-                name: item[name] or None
-                for name in (
-                    *("disc", "track", "title", "artist", "length", "format"),
-                    *("bitrate", "samplerate", "bitdepth"),
-                )
-            },
-        }
-        for item, file in zip(items, files, strict=True)
+        track(item, file, file.name) for item, file in zip(items, files, strict=True)
     ]
     return {
         **summary(album, len(items), ",".join({i["format"] or "" for i in items})),
         "label": album["label"] or None,
         "catalog": album["catalognum"] or None,
         "country": album["country"] or None,
+        "media": ", ".join(sorted({i["media"] for i in items if i["media"]})) or None,
+        "edition": album["albumdisambig"] or None,
         "discogs_id": album["discogs_albumid"] or None,
         "folders": sorted({shown(file.parent) for file in files}),
         "size": sum(track["size"] or 0 for track in tracks),

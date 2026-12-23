@@ -450,8 +450,13 @@ class InboxPlugin(plugins.BeetsPlugin):
                     "duplicate",
                     "duplicate",
                     duplicates=[a.id for a in task.find_duplicates(lib)],
+                    content=reviewable(job, task),
                 )
-            elif job["history"][-1]["status"] not in ("needs_review", "failed"):
+            elif job["history"][-1]["status"] not in (
+                "needs_review",
+                "duplicate",
+                "failed",
+            ):
                 emit(job, "failed", "incomplete")
         self.pending.clear()
         self.errors.active.clear()

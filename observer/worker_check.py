@@ -50,6 +50,7 @@ parts = {
     "layouts": ["Nest", "Empty", "Left", "Double", "Edition"],
     "library": ["Good"],
     "delete": ["Gone", "Killed", "Stuck", "Kept", "Halted"],
+    "replace": ["Old", "Both", "Swap", "Killed", "Late", "Auto"],
 }
 part = sys.argv[1]
 names = parts[part]
@@ -143,6 +144,9 @@ class Crash(BeetsPlugin):
 releases = {ids[name]: release(name[::-1] + " Unrelated") for name in names}
 if part == "requests":
     releases[ids["Duplicate"]] = release("dooG Unrelated")
+if part == "replace":  # Every download is another copy of the same album.
+    releases = {key: release("dlO Unrelated") for key in releases}
+    releases[ids["Auto"]] = release("Auto")
 releases[spare] = release("Spare")
 catalog = {
     "search": {name: [ids[name], spare] for name in names},
@@ -221,6 +225,8 @@ if part == "retries":
     with (config / "config.yaml").open("a") as settings:
         settings.write("match: {ignored: missing_tracks}\n")
     releases[ids["Strong"]] = release("Strong")
+if part == "replace":
+    catalog["search"]["Auto"] = []
 if part == "delete":
     with (config / "config.yaml").open("a") as settings:
         settings.write("clutter: ['*.log']\n")
@@ -850,6 +856,179 @@ def deletion():
         assert delete(bad, "x") == (400, "invalid_request")
 
 
+def replacing():
+    global worker
+    lib = Library(str(config / "test.db"), "/music")
+    settings = (config / "config.yaml").read_text()
+
+    def state():
+        return snapshot(config / "test.db", Path("/music"))
+
+    def folder(album):
+        return Path(get(f"albums/{album}")[1]["folders"][0])
+
+    def shown(album):
+        return {"album": album, "revision": get(f"albums/{album}")[1]["revision"]}
+
+    def again(name, existing):
+        """Answer the duplicate that this download was last reported as."""
+        status, attempt = post(jobs(name)[-1]["id"], ids[name], existing=existing)
+        assert status == 202, attempt
+        return outcome(attempt)
+
+    def removal(name):
+        """The deletion that follows an import. It is only recorded afterwards."""
+        deadline = time.monotonic() + 5
+        while "removal" not in jobs(name)[-1]:
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        return deleted(jobs(name)[-1]["removal"])
+
+    old = accept("Old")[2]["album_id"]
+    Path("/downloads/art.jpg").write_bytes(b"\xff\xd8\xffold")
+    album = lib.get_album(old)
+    album.set_art(b"/downloads/art.jpg")
+    album.store()
+    Path("/downloads/art.jpg").unlink()
+
+    status, _, job = accept("Both")
+    assert status == "duplicate" and job["duplicates"] == [old] and job["content"]
+    status, found = get("files/" + job["id"])
+    assert status == 200 and found["size"] > 0
+    facts = [(t["file"], t["format"], t["bitdepth"]) for t in found["items"]]
+    assert facts == [("1.flac", "FLAC", 16), ("2.flac", "FLAC", 16)]
+    assert get("files/" + "0" * 32) == (404, "not_found")
+    key, release = job["id"], ids["Both"]
+    assert post(key, release) == (409, "not_reviewable")
+    other = {"album": 99, "revision": "x"}
+    assert post(key, release, existing=other) == (409, "unknown_album")
+    for bad in ("replace", {"album": old}, {"album": "1", "revision": "x"}, 1):
+        assert post(key, release, existing=bad) == (400, "invalid_request")
+    assert post(key, None, existing="keep") == (400, "invalid_request")
+
+    # Nothing may be copied into the folder of the old album, cover included.
+    before = state()
+    (config / "config.yaml").write_text(
+        settings + "paths: {default: $albumartist/$album/$track $title}\n"
+    )
+    assert again("Both", "keep")[:2] == ("duplicate", "same_folder")
+    assert again("Both", shown(old))[:2] == ("duplicate", "same_folder")
+    # A later stage moves the album into that folder after the first check.
+    (config / "plugins/late.py").write_text("""
+from beets.plugins import BeetsPlugin
+class LatePlugin(BeetsPlugin):
+    def __init__(self):
+        super().__init__()
+        self.import_stages = [self.stage]
+    def stage(self, session, task):
+        for item in task.imported_items():
+            item["place"] = ""
+            item.store()
+""")
+    (config / "config.yaml").write_text(
+        settings.replace("inbox worker", "inbox worker late")
+        + "paths: {default: '$albumartist/$album%ifdef{place,$place, new}/$title'}\n"
+    )
+    assert again("Both", "keep")[:2] == ("duplicate", "same_folder")
+    assert state() == before and jobs("Both")[-1]["duplicates"] == [old]
+    (config / "config.yaml").write_text(settings)
+    status, _, job = again("Both", "keep")
+    both = job["album_id"]
+    assert status == "imported" and job["duplicates"] == [] and "removal" not in job
+    assert albums() == 2 and folder(both) != folder(old)
+    kept = file_hashes(folder(old))
+
+    # Replacing needs the album as it was shown, and one that can be deleted.
+    assert accept("Swap")[2]["duplicates"] == [old, both]
+    before = state()
+    stale = {**shown(old), "revision": "x"}
+    assert again("Swap", stale)[:2] == ("duplicate", "album_changed")
+    folder(old).chmod(0o500)
+    assert again("Swap", shown(old))[:2] == ("duplicate", "not_writable")
+    folder(old).chmod(0o700)
+    assert state() == before and file_hashes(folder(old)) == kept
+
+    # Interrupted, or copied wrongly. The old album is untouched.
+    target = shown(old)
+    for how in ("copy", "files truncate", "files both"):
+        if jobs("Killed")[-1]["history"][-1]["status"] != "duplicate":
+            assert accept("Killed")[0] == "duplicate"
+        plan.write_text(how)
+        status, attempt = post(jobs("Killed")[-1]["id"], ids["Killed"], existing=target)
+        assert status == 202
+        if how == "files both":
+            assert worker.wait(20) == -signal.SIGKILL
+            worker = start()
+        status, reason, job = outcome(attempt)
+        time.sleep(1)
+        assert "removal" not in jobs("Killed")[-1] and albums() == 3
+        assert shown(old) == target and file_hashes(folder(old)) == kept
+        if how == "files both":
+            assert (status, reason) == ("imported", "recovered")
+            continue
+        assert (status, reason) == ("failed", "partial_import")
+        [broken] = job["duplicates"]
+        subprocess.run(["beet", "remove", "-f", "-a", f"id:{broken}"], check=True)
+        for path in Path("/music").rglob(f"*[[]{broken}[]]/*.flac"):
+            path.unlink()
+
+    # The deletion of the old album fails halfway. The new one is complete.
+    # The user has not seen the album that arrived since, so asks once more.
+    assert again("Swap", target)[:2] == ("duplicate", "duplicate")
+    assert len(jobs("Swap")[-1]["duplicates"]) == 3
+    plan.write_text("raise")
+    status, _, job = again("Swap", target)
+    assert status == "imported" and job["duplicates"] == []
+    status, reason, _, report = removal("Swap")
+    assert (status, reason) == ("failed", "partial_delete"), report
+    assert report["replaced_by"] == shown(job["album_id"])
+    assert all(t["size"] for t in get(f"albums/{job['album_id']}")[1]["items"])
+    assert deleted(delete(old)[1])[0] == "deleted"
+
+    # A replacement that went well.
+    assert both in accept("Late")[2]["duplicates"]
+    gone, count = folder(both), albums()
+    status, _, job = again("Late", shown(both))
+    assert status == "imported" and removal("Late")[0] == "deleted"
+    assert not gone.exists() and albums() == count
+    assert all(t["size"] for t in get(f"albums/{job['album_id']}")[1]["items"])
+
+    # The new album went before the old one was deleted, and another took its ID.
+    last = shown(job["album_id"])
+    swap = {**shown(jobs("Swap")[-1]["album_id"]), "revision": "x"}
+    report = {**report, "id": "delete-" + "a" * 32, "replaced_by": swap}
+    report |= {"album_id": last["album"], "revision": last["revision"]}
+    report["history"] = [
+        {"status": "queued", "reason": None, "at": datetime.now(UTC).isoformat()}
+    ]
+    (feed / f"{report['id']}.json").write_text(json.dumps(report))
+    with open(config / "lock", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        subprocess.run(
+            ["beet", "worker", "--run", report["id"]],
+            env={**os.environ, "BEETS_UI_LOCK_FD": str(lock.fileno())},
+            pass_fds=[lock.fileno()],
+            check=True,
+        )
+    assert deleted(report["id"])[:2] == ("failed", "replacement_missing")
+    assert shown(last["album"]) == last
+
+    # A duplicate that the watcher skipped can be answered as well.
+    status, attempt = post(jobs("Auto")[-1]["id"], None, operation="as-is")
+    first = outcome(attempt)[2]["album_id"]
+    shutil.copytree("/downloads/Auto", "/downloads/Auto2")
+    catalog["search"] |= {"Auto": [ids["Auto"]], "Auto2": [ids["Auto"]]}
+    save()
+    (config / "skip.yaml").write_text("import: {duplicate_action: skip}")
+    skip = ["beet", "-c", "/config/skip.yaml", "import", "-q", "/downloads/Auto2"]
+    subprocess.run(skip, check=True)
+    job = jobs("Auto2")[-1]
+    assert job["duplicates"] == [first] and job["release_id"] == ids["Auto"]
+    status, attempt = post(job["id"], ids["Auto"], existing=shown(first))
+    assert outcome(attempt)[0] == "imported" and removal("Auto2")[0] == "deleted"
+    shutil.rmtree("/downloads/Auto2")
+
+
 def lone(disc, *options):
     """What a watcher reports when it takes one disc at a time."""
     subprocess.run(
@@ -1057,6 +1236,7 @@ worker = start()
     "layouts": layouts,
     "library": browsing,
     "delete": deletion,
+    "replace": replacing,
 }[part]()
 worker.send_signal(signal.SIGTERM)
 assert worker.wait(20) == 0
