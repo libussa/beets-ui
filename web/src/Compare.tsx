@@ -1,5 +1,5 @@
 import { ChevronRight, ExternalLink } from 'lucide-react'
-import type { Candidate, Job, Tags, Track } from './data'
+import { type Candidate, duration, type Job, type Tags, type Track } from './data'
 
 const fields: [keyof Tags, string, string][] = [
   ['artist', 'Artist', 'artist'],
@@ -33,12 +33,6 @@ export function penaltyName(name: string) {
 // so a cost can sit beside equal values and differing values can cost nothing.
 function points(weight: number | null) {
   return weight === null ? 'penalized' : '−' + (100 * weight).toFixed(1)
-}
-
-function duration(seconds: number | null) {
-  if (seconds === null) return ''
-  const whole = Math.round(seconds)
-  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
 }
 
 function Fields({ job, match }: { job: Job; match: Candidate }) {

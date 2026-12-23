@@ -19,7 +19,16 @@ from pydantic import BaseModel, Field, PositiveInt
 from pydantic_core import to_jsonable_python
 
 from . import demo
-from .state import ATTENTION, Decision, Store, holds, remember, state, triage
+from .state import (
+    ATTENTION,
+    Decision,
+    Existing,
+    Store,
+    holds,
+    remember,
+    state,
+    triage,
+)
 
 DEFER = timedelta(days=7)
 
@@ -110,7 +119,12 @@ async def read_state():
     }
 
 
-class Accept(BaseModel):
+class AsIs(BaseModel):
+    # Only for a duplicate: keep the album already there, or replace it.
+    existing: Literal["keep"] | Existing | None = None
+
+
+class Accept(AsIs):
     release: UUID
 
 
@@ -137,12 +151,12 @@ def same_site(x_beets_ui: Annotated[str | None, Header()] = None):
 
 @app.post("/api/jobs/{job}/accept", status_code=202, dependencies=[Depends(same_site)])
 async def accept(job: JobId, body: Accept):
-    return await request("accept", job, str(body.release))
+    return await request("accept", job, str(body.release), body.existing)
 
 
 @app.post("/api/jobs/{job}/as-is", status_code=202, dependencies=[Depends(same_site)])
-async def as_is(job: JobId):
-    return await request("as-is", job)
+async def as_is(job: JobId, body: AsIs | None = None):
+    return await request("as-is", job, existing=body and body.existing)
 
 
 @app.post("/api/jobs/{job}/retry", status_code=202, dependencies=[Depends(same_site)])
@@ -171,13 +185,23 @@ async def decide(job: JobId, body: Decide):
     return {}
 
 
-async def request(operation, job, release=None):
+@app.get("/api/jobs/{job}/files")
+async def files(job: JobId):
+    """The quality of a download, to compare with an album in the library."""
+    if app.state.data["demo"]:
+        return demo.files(app.state.demo[0], job)
+    return (await read_library(f"files/{job}")).json()
+
+
+async def request(operation, job, release=None, existing=None):
     """Forward one typed request. The worker decides whether it is still valid."""
     if app.state.data["demo"]:
-        return {"attempt": demo_request(operation, job, release)}
+        return {"attempt": demo_request(operation, job, release, existing)}
     if not app.state.worker:
         raise HTTPException(404, "actions_disabled")
-    body = {"job": job} | ({"release": release} if release else {})
+    body = {"job": job}
+    body |= {"release": release} if release else {}
+    body |= {"existing": existing} if existing else {}
     return {"attempt": (await call_worker(operation, body))["attempt"]}
 
 
@@ -292,7 +316,7 @@ def demo_delete(album):
     return removal.id
 
 
-def demo_request(operation, job, release):
+def demo_request(operation, job, release, existing):
     jobs, snapshot = app.state.demo
 
     def refresh():
@@ -301,9 +325,11 @@ def demo_request(operation, job, release):
 
     def finish():
         demo.finish(attempt)
+        if attempt.album_id and isinstance(existing, Existing):
+            attempt.removal = demo_delete(existing.album)
         refresh()
 
-    attempt = demo.request(jobs, operation, job, release)
+    attempt = demo.request(jobs, operation, job, release, existing)
     refresh()
     asyncio.get_running_loop().call_later(2, finish)
     return attempt.id

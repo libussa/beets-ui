@@ -33,7 +33,7 @@ test('inspect a recommendation and distinguish other review outcomes', async ({ 
   await details.getByText('Source details').click()
   await expect(details.getByText('medium')).toBeVisible()
   await page.getByRole('button', { name: /Parallel Lines/ }).click()
-  await expect(details.getByText('Library IDs 487')).toBeVisible()
+  await expect(details.getByRole('link', { name: /Album #487/ })).toBeVisible()
   await page.keyboard.press('/')
   await page.keyboard.type('Marin')
   await expect(
@@ -65,7 +65,7 @@ test('browse, search and open an album, then follow it to its import', async ({ 
   await page.goto('/#library')
   const main = page.getByRole('main')
   const albums = main.locator('.grid button, .albums button')
-  await expect(albums).toHaveCount(8)
+  await expect(albums).toHaveCount(9)
   await expect(albums.first()).toContainText('Overland')
   await page.getByRole('combobox', { name: 'Order' }).selectOption('Artist A–Z')
   await expect(albums.first()).toContainText('Coast Signal')
@@ -281,4 +281,40 @@ test('delete an album only after confirming it', async ({ page }) => {
   await expect(page.locator('.removals')).toContainText('Deleted Cobalt by Tomas Gray')
   await page.getByRole('button', { name: /Cobalt/ }).click()
   await expect(page.getByRole('complementary')).toContainText('Deleted from the library on')
+})
+
+test('compare a duplicate, then keep both or replace the old album', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /Parallel Lines/ }).click()
+  const details = page.getByRole('dialog')
+  await expect(details.getByRole('row', { name: 'Bit depth 24 bit 16 bit' })).toBeVisible()
+  await expect(details.getByRole('row', { name: 'Sample rate 96 kHz 44.1 kHz' })).toBeVisible()
+  await details.getByText('1 of 11 differ').click()
+  await expect(details.getByRole('listitem').filter({ hasText: 'Alternate Take' })).toContainText(
+    '“Second Shape” in the library',
+  )
+  expect(await details.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await expect(details.getByRole('button', { name: 'Keep existing' })).toBeVisible()
+
+  const sent: unknown[] = []
+  await page.route('**/accept', (route) => {
+    sent.push(route.request().postDataJSON().existing)
+    return route.fulfill({ status: 409, json: { detail: 'unknown_album' } })
+  })
+  const confirm = details.getByRole('group', { name: 'Confirm import' })
+  await details.getByRole('button', { name: 'Keep both' }).click()
+  await confirm.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(confirm).toContainText('no longer one of the duplicates')
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  expect(sent).toEqual(['keep'])
+  await page.unroute('**/accept')
+
+  await details.getByRole('button', { name: 'Replace album #487' }).click()
+  await expect(confirm).toContainText(/then delete Parallel Lines by North Arcade \(album #487, 11 tracks, [\d.]+ MB\)/)
+  await confirm.getByRole('button', { name: 'Import and replace' }).click()
+  await expect(details).toHaveCount(0)
+  await page.goto('/#activity')
+  await page.getByRole('button', { name: /Parallel Lines.*Imported/ }).click({ timeout: 10000 })
+  await expect(details).toContainText('Deleted Parallel Lines by North Arcade', { timeout: 10000 })
 })

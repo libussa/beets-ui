@@ -9,6 +9,7 @@ const errors: Record<string, string> = {
   not_retryable: 'This source cannot be matched again from here.',
   untitled: 'These files have no album title.',
   unknown_job: 'The importer has no record of this attempt.',
+  unknown_album: 'That album is no longer one of the duplicates. Open this again.',
   unknown_release: 'This release was not part of the review.',
   worker_unavailable: 'The importer is not running. Nothing was imported.',
   worker_error: 'The importer refused the request. Nothing was imported.',
@@ -21,7 +22,7 @@ function files(count: number) {
 }
 
 /** Returns the new attempt if there is one, or throws an explanation for the user. */
-async function request(
+export async function request(
   job: Job,
   operation: 'accept' | 'as-is' | 'retry' | 'decision',
   body?: object,
@@ -138,7 +139,7 @@ export function Decide({ job, decided }: { job: Job; decided: () => void }) {
             <Clock3 size={14} /> Defer for a week
           </button>
           <button className="action" disabled={sending} onClick={() => send('ignored')}>
-            <SkipForward size={14} /> Ignore
+            <SkipForward size={14} /> {job.status === 'duplicate' ? 'Keep existing' : 'Ignore'}
           </button>
         </>
       )}
@@ -178,13 +179,17 @@ export function AsIs({ job, accepted }: Importing) {
   )
 }
 
-function Import({
+export function Import({
   label,
+  confirm = 'Import',
+  danger,
   send,
   accepted,
   children,
 }: {
   label: string
+  confirm?: string
+  danger?: boolean
   send: () => Promise<string>
   accepted: (attempt: string) => void
   children: ReactNode
@@ -204,7 +209,7 @@ function Import({
   }
   if (!confirming)
     return (
-      <button className="action" onClick={() => setConfirming(true)}>
+      <button className={'action' + (danger ? ' danger' : '')} onClick={() => setConfirming(true)}>
         <Download size={14} /> {label}
       </button>
     )
@@ -212,8 +217,13 @@ function Import({
     <div className="confirm" role="group" aria-label="Confirm import">
       <p>{children}</p>
       {error && <p className="problem">{error}</p>}
-      <button className="action primary" autoFocus disabled={sending} onClick={submit}>
-        {sending ? 'Requesting…' : error ? 'Try again' : 'Import'}
+      <button
+        className={'action ' + (danger ? 'danger' : 'primary')}
+        autoFocus={!danger}
+        disabled={sending}
+        onClick={submit}
+      >
+        {sending ? 'Requesting…' : error ? 'Try again' : confirm}
       </button>
       <button className="action" disabled={sending} onClick={() => setConfirming(false)}>
         Cancel

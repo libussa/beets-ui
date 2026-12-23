@@ -12,6 +12,7 @@ from .state import (
     Job,
     Removal,
     RemovalStep,
+    Request,
     Snapshot,
     Step,
     Tags,
@@ -102,12 +103,13 @@ def metadata(i):
     }
 
 
-def request(jobs, operation, key, release):
+def request(jobs, operation, key, release, existing):
     job = next(job for job in jobs if job.id == key)
     attempt = job.model_copy(
         update={
             "id": f"requested-{len(jobs)}",
             "release_id": release,
+            "request": Request(existing=existing),
             "decision": {"accept": "manual", "as-is": "as-is"}.get(operation),
             "whole": True,
             "retries": 0,
@@ -155,6 +157,7 @@ def finish(attempt):
         return
     attempt.history.append(Step(at=datetime.now(UTC), status="imported"))
     attempt.album_id = 700
+    attempt.duplicates = []
 
 
 def demo():
@@ -163,6 +166,8 @@ def demo():
         Album(id=700 - i, added=now - timedelta(hours=(i - 7) ** 2), **metadata(i))
         for i in range(8, 16)
     ]
+    # An album that a download below is another copy of.
+    albums.append(Album(id=487, added=now - timedelta(days=900), **metadata(2)))
     jobs = []
 
     def add(i, minutes, status, reason=None, **extra):
@@ -270,7 +275,19 @@ def demo():
         "duplicate",
         recommendation="strong",
         duplicates=[487],
-        candidates=[match(2, 0.032, ["tracks"])],
+        content="demo",
+        release_id=str(UUID(int=4)),
+        origin_tags=Tags(label="Harbour", catalog="HB-12", media="WEB", year=2023),
+        candidates=[
+            match(
+                2,
+                0.032,
+                ["tracks"],
+                provider="MusicBrainz",
+                release_id=str(UUID(int=4)),
+                **tracks(11, 11),
+            )
+        ],
     )
     add(3, 29, "needs_review", "no_match", recommendation="none", content="demo")
     add(
@@ -303,7 +320,7 @@ def demo():
         ],
     )
     add(7, 150, "needs_review", "historical_skip", whole=False)
-    for i, album in enumerate(albums, 8):
+    for i, album in enumerate(albums[:-1], 8):
         add(
             i,
             (i - 7) ** 2 * 60,
@@ -379,31 +396,45 @@ def browse(albums, q, format, sort, offset, limit):
     }
 
 
-def details(albums, key):
-    album = next((a for a in albums if a.id == key), None)
-    if not album:
-        return None
-    items = [
+def audio(album, bitrate, samplerate, bitdepth):
+    return [
         {
             "file": f"{n:02} {title}.flac",
-            "size": 24_000_000 + n * 900_000,
+            "size": bitrate // 8 * (171 + n * 17 % 90),
             "disc": 1,
             "track": n,
             "title": title,
             "artist": album.artist,
             "length": 171 + n * 17 % 90,
             "format": album.format,
-            "bitrate": 912_000,
-            "samplerate": 44_100,
-            "bitdepth": 16,
+            "bitrate": bitrate,
+            "samplerate": samplerate,
+            "bitdepth": bitdepth,
         }
         for n, title in enumerate(TITLES[: album.tracks], 1)
     ]
+
+
+def files(jobs, key):
+    """A download that differs from the album in the library."""
+    items = audio(next(job for job in jobs if job.id == key), 2_790_000, 96_000, 24)
+    items[3] |= {"title": "Second Shape (Alternate Take)", "length": 251}
+    size = sum(item["size"] for item in items)
+    return {"items": items, "size": size, "unread": []}
+
+
+def details(albums, key):
+    album = next((a for a in albums if a.id == key), None)
+    if not album:
+        return None
+    items = audio(album, 912_000, 44_100, 16)
     return {
         **album.model_dump(),
         "label": "Sample Editions",
         "catalog": f"SE-{key:03}",
         "country": "FR",
+        "media": "CD",
+        "edition": None,
         "discogs_id": None,
         "folders": [f"/music/{album.artist}/{album.year} {album.title}"],
         "size": sum(item["size"] for item in items),

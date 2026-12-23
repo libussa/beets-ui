@@ -116,6 +116,17 @@ class Hold(BaseModel):
     until: AwareDatetime | None = None
 
 
+class Existing(BaseModel):
+    """An album to replace, as it was when the user saw it."""
+
+    album: PositiveInt
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class Request(BaseModel):
+    existing: Literal["keep"] | Existing | None = None
+
+
 class Job(Metadata):
     id: str
     source: str
@@ -143,6 +154,9 @@ class Job(Metadata):
     # Set by the worker when this service asked it not to retry for now.
     hold: Hold | None = None
     decision: str | None = None
+    request: Request | None = None
+    # The deletion of the album it replaced.
+    removal: str | None = None
     history: list[Step] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -206,7 +220,8 @@ def triage(rows, decisions, now: datetime):
         decision = decisions.get(row["source"]) if row["current"] else None
         if decision and decision.covers(row, now):
             aside = decision.model_dump(include={"choice", "until"})
-            row = {**row, "acceptable": False, "retryable": False, "set_aside": aside}
+            closed = dict.fromkeys(("acceptable", "comparable", "retryable"), False)
+            row = {**row, **closed, "set_aside": aside}
         results.append(row)
     return results
 
@@ -242,6 +257,10 @@ def state(jobs, snapshot, errors=0, demo=False, removals=()):
                 current=job.source not in seen,
                 acceptable=job.source not in seen
                 and latest.status in ("needs_review", "failed")
+                and bool(job.content),
+                # The user must first say what happens to the album already there.
+                comparable=job.source not in seen
+                and latest.status == "duplicate"
                 and bool(job.content),
                 retryable=job.source not in seen
                 and latest.status in ATTENTION

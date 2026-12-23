@@ -27,6 +27,8 @@ export type AlbumDetails = Album & {
   label: string | null
   catalog: string | null
   country: string | null
+  media: string | null
+  edition: string | null
   discogs_id: number | null
   folders: string[]
   size: number
@@ -86,11 +88,14 @@ export type Job = Metadata &
     album_id: number | null
     duplicates: number[]
     decision: string | null
+    request: { existing: 'keep' | { album: number } | null } | null
+    removal: string | null
     retries: number
     retry_at: string | null
     history: Step[]
     current: boolean
     acceptable: boolean
+    comparable: boolean
     retryable: boolean
     whole: boolean | null
     as_is: { artist: string; title: string; mixed: boolean; unread: number } | null
@@ -181,6 +186,11 @@ export function deletion(job: Job, removals: Removal[]) {
   return removals.find(
     (r) => r.album_id === job.album_id && r.status === 'deleted' && Date.parse(r.at) >= Date.parse(job.updated || ''),
   )
+}
+export function duration(seconds: number | null) {
+  if (!seconds) return ''
+  const whole = Math.round(seconds)
+  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
 }
 export function megabytes(bytes: number) {
   return bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(1) + ' MB'

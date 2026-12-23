@@ -14,6 +14,7 @@ const reasons: Record<string, string> = {
   source_in_library: 'The library uses the original download itself. Nothing was deleted.',
   shared_files: 'Another album uses the same files. Nothing was deleted.',
   not_writable: 'Beets may not delete these files. Nothing was deleted.',
+  replacement_missing: 'The album that replaces it changed or is not complete. Nothing was deleted.',
   interrupted: 'The importer stopped before it began. Nothing was deleted.',
   nothing_deleted: 'Beets could not start, for example because the library was busy. Nothing was deleted.',
   partial_delete: 'Some files are gone, but the album is still listed. Delete it again to finish.',
@@ -96,7 +97,7 @@ export function Delete({
   )
 }
 
-function Outcome({ removal }: { removal: Removal }) {
+export function Outcome({ removal }: { removal: Removal }) {
   return (
     <>
       <span>

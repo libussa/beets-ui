@@ -206,6 +206,18 @@ files such as logs are reported, not deleted.
 
 ### v0.4 — Compare duplicates
 
+**Done on the bench** — A duplicate is shown beside the album in the
+library, with its quality, tracks, edition, size and date. Keep the
+existing album, keep both, replace it, or defer. A replacement deletes the
+old album only after the new files are checked,
+[verified](observer/worker_check.py) against kills, damaged copies, shared
+folders and reused IDs.
+
+- **Policy** — A watcher import only waits for this choice with
+  `duplicate_action: skip`. Changing the live server needs approval.
+- **Known gap** — After a replacement, the folder keeps the suffix from
+  `%aunique{}`, and untracked files stay in the old folder.
+
 Compare releases side by side by format, bit depth, sample rate, track list,
 edition/master, size and date added. Offer keep existing, explicitly replace,
 keep both editions when paths permit, or defer. Never infer the preferable

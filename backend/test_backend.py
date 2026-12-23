@@ -211,12 +211,33 @@ async def test_accept_forwards_only_typed_same_site_requests(
         response = await client.post(as_is, headers=ours)
         assert response.json() == {"attempt": "kept"}
         assert seen[-1][0].startswith("post /as-is ") and seen[-1][1] == {"job": "abc"}
+        old = {"album": 7, "revision": "a" * 64}
+        for existing in ("keep", old):
+            answers.append((202, {"attempt": "both"}))
+            body = {"release": release, "existing": existing}
+            assert await post(body) == (202, {"attempt": "both"})
+            assert seen[-1][1] == {"job": "abc", **body}
+        for bad in ("replace", {"album": 7}, {**old, "revision": "x"}):
+            assert (await post({"release": release, "existing": bad}))[0] == 422
         server.close()
         await server.wait_closed()
         assert await post({"release": release}) == (
             503,
             {"detail": "worker_unavailable"},
         )
+
+
+def test_a_duplicate_needs_a_choice_before_it_can_be_imported():
+    history = [{"status": "duplicate", "reason": "duplicate"}]
+    job = Job(id="a", source="a", content="c", duplicates=[7], history=history)
+    [row] = state([job], None)["jobs"]
+    assert row["comparable"] and not row["acceptable"]
+    decision = Decision(choice="ignored", job="a")
+    [row] = triage([row], {"a": decision}, datetime.now(UTC))
+    assert not row["comparable"]
+    # Reports from before the content was recorded need a new match.
+    [row] = state([job.model_copy(update={"content": None})], None)["jobs"]
+    assert not row["comparable"] and row["retryable"]
 
 
 def test_only_current_sources_can_be_retried():
@@ -425,6 +446,7 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
             200, content=b"x", headers={"content-type": "text/html"}
         ),
         "albums/2": httpx.Response(503, json={}),
+        "files/abc": httpx.Response(200, json={"items": [], "size": 0}),
     }
     seen = []
 
@@ -452,6 +474,8 @@ async def test_the_library_is_read_through_the_worker(monkeypatch, tmp_path, cli
             200,
             502,
         ]
+        response = await client.get("/api/jobs/abc/files")
+        assert response.json() == {"items": [], "size": 0}
 
 
 def test_an_attempt_covers_every_disc_it_joined():

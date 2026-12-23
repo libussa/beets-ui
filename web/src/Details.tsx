@@ -18,6 +18,8 @@ import {
 } from 'lucide-react'
 import { Accept, AsIs, Decide, Retry } from './Accept'
 import { Comparison, SearchLinks } from './Compare'
+import { Outcome } from './Delete'
+import { Duplicates } from './Duplicate'
 import { type Album, attention, type Candidate, deletion, type Job, labels, type Removal, summary, timestamp, title } from './data'
 
 const icons = {
@@ -54,6 +56,11 @@ const reasons: Record<string, string> = {
   recovered: 'Confirmed after an interruption',
   source_in_library: 'The library already uses these files',
   outcome_unknown: 'Outcome unknown, check the library',
+  same_folder: 'Both albums would share a folder. Nothing was imported',
+  album_changed: 'The album in the library changed. Compare again',
+  outside_library: 'The existing album has files outside the music folder. Nothing was imported',
+  shared_files: 'Another album uses the files of the existing one. Nothing was imported',
+  not_writable: 'Beets may not delete the existing album. Nothing was imported',
 }
 export function description(job: Job) {
   return (job.reason && (reasons[job.reason] || job.reason.replaceAll('_', ' '))) || labels[job.status]
@@ -173,6 +180,10 @@ export function JobDetails({
   decided: () => void
 }) {
   const gone = deletion(job, removals)
+  const old = job.status === 'imported' && typeof job.request?.existing === 'object' && job.request.existing
+  const replaced = old && removals.find((removal) => removal.id === job.removal)
+  const comparing =
+    job.current && job.duplicates.length > 0 && !!accepted && (job.status === 'duplicate' || job.reason === 'possible_match')
   const importable = job.acceptable && job.candidates.some((match) => match.release_id)
   return (
     <>
@@ -183,7 +194,7 @@ export function JobDetails({
       <section className="finding" aria-label="Outcome">
         <Badge job={job} />
         {description(job) !== labels[job.status] && <span>{description(job)}</span>}
-        {job.duplicates.length > 0 && <p>Library IDs {job.duplicates.join(', ')}</p>}
+        {job.duplicates.length > 0 && !comparing && <p>Library IDs {job.duplicates.join(', ')}</p>}
         {job.reason === 'partial_import' && (
           <p>
             Remove this album from Beets without deleting files, then try again. It can still point at the
@@ -205,6 +216,18 @@ export function JobDetails({
             </a>
           ))}
         <Release id={job.release_id} />
+        {old && (
+          <div className="outcome">
+            {replaced ? (
+              <Outcome removal={replaced} />
+            ) : (
+              <p>
+                The album it was to replace, <a className="release" href={'#library/' + old.album}>#{old.album}</a>, was
+                not deleted. Check both, then delete the old one there.
+              </p>
+            )}
+          </div>
+        )}
         {(job.status === 'needs_review' || job.retryable) && <SearchLinks job={job} />}
         {job.set_aside && <p>{aside(job)}</p>}
         {accepted && job.retryable && job.whole === false && (
@@ -222,6 +245,7 @@ export function JobDetails({
         {accepted && job.retryable && <Retry job={job} requested={accepted} />}
         {job.current && attention(job) && <Decide job={job} decided={decided} />}
       </section>
+      {comparing && <Duplicates key={job.id} job={job} accepted={accepted} />}
       {job.candidates.length > 0 && (
         <section className="matches">
           <h3>

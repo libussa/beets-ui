@@ -78,13 +78,18 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   is not touched. Logs and other files that Beets does not track stay, and
   are listed with the result. **Activity** keeps a list of deletions.
 
+A **duplicate** can be compared with the album in the library: format, bit
+depth, sample rate, size, tracks and edition. Keep the existing album, keep
+both, replace the old one, or defer. Replacing deletes the old album from
+disk only after the new files are checked.
+
 The [Beets observer guide](backend/README.md) covers the report directory,
 snapshot command, optional watcher events and tests. The passive observer
 leaves existing duplicate policy unchanged. A live policy of `remove` can
 still replace albums. Nothing in this release installs a watcher or changes
 an existing Beets installation. The [worker guide](backend/README.md#import-a-reviewed-album)
-covers the lock, network and token it needs. Comparing duplicates and
-library maintenance are future work in [PLAN.md](PLAN.md).
+covers the lock, network and token it needs. Library maintenance is future
+work in [PLAN.md](PLAN.md).
 
 ## Develop and test
 

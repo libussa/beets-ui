@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, ChevronRight, Files, Grid2X2, List, Search, X } from 'lucide-react'
-import { type Album, type AlbumDetails, type Job, megabytes, relative, type State, timestamp, title } from './data'
+import { type Album, type AlbumDetails, duration, type Job, megabytes, relative, type State, timestamp, title } from './data'
 import { Delete, Removed } from './Delete'
 import { Art, Badge, Heading, Release } from './Details'
 import { Dialog, Empty } from './Dialog'
@@ -177,11 +177,6 @@ export function Library({ data, album }: { data: State; album?: number }) {
   )
 }
 
-function duration(seconds: number | null) {
-  if (!seconds) return ''
-  const whole = Math.round(seconds)
-  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0')
-}
 function quality(track: AlbumDetails['items'][number]) {
   // Depth is absent from lossy formats, where the bitrate says more.
   return [
