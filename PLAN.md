@@ -227,21 +227,21 @@ recoverable original.
 
 ### v0.5 — Automate and recover
 
-**Done on the bench** — The worker reports downloads that landed while the watcher or
-Beets was stopped, for review and never for import. It settles imports that
-died without a result. All albums that were never matched can be matched at
-once. Undoing an import means deleting its album, which keeps the download
-and lets it be matched again. The watcher stays as it is.
+**Done on the bench, except watching** — The worker reports downloads that
+landed while the watcher or Beets was stopped, for review and never for
+import. It settles imports that died without a result. All albums that were
+never matched can be matched at once. Undoing an import means deleting its
+album, which keeps the download and lets it be matched again.
 
 Imports can be paused, which makes the watcher wait on its own lock. Ignored
 albums can be brought back together. There is no trash, by choice, so a
 deleted or replaced album cannot be brought back.
 
-Consider moving watching into the worker only after proving parity with the
-current settle time, origin timeout and locking. Use a single active watcher.
-Add reconciliation for missed events, pause/resume, stalled job reporting,
-batch retry, reconsider ignored sources, undo recent imports and optional
-trash retention. Define which actions are recoverable before offering undo.
+Postponed: moving watching into the worker. The script works, pausing goes
+through its lock, and missed downloads are reported. The gain would be to
+import those by themselves. Look again once the worker has run live for a
+while, and only with proven parity in settle time, origin timeout and
+locking. Use a single active watcher.
 
 ### v1.0 — Maintain one library
 
