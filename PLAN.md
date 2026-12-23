@@ -245,9 +245,26 @@ locking. Use a single active watcher.
 
 ### v1.0 — Maintain one library
 
-Find incomplete releases, missing tracks or artwork, missing files, untracked
-files and duplicate groups. Preview metadata refreshes and retagging. Keep
-maintenance scans read-only until the user chooses an action.
+Keep maintenance scans read-only until the user chooses an action. In this
+order:
+
+1. **Library check** — One scan for incomplete releases, missing files,
+   missing covers and files that the library does not use.
+2. **Duplicate groups** — Find albums that are in the library more than
+   once. Reuse the comparison from v0.4.
+3. **Repairs** — Fetch a cover, or bring back missing tracks and files, for
+   the albums the user chooses.
+4. **Metadata refresh and retagging** — Preview every change first. This
+   rewrites files that are already in the library, so it comes last.
+
+Before calling it v1.0, also:
+
+- Import, replace and delete a real album from the UI.
+- Restore an album and the UI database from the Borg backup once.
+- Package the plugins for pip, once the worker has run live for a while.
+
+The listening backlog, keyboard review and notifications below are not part
+of v1.0. Moving watching into the worker stays postponed.
 
 ## Additional features to retain
 
