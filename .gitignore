@@ -1,0 +1,12 @@
+/.bench/
+/HANDOFF.md
+/.venv/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.blb*
+*.log
+__pycache__/
+.pytest_cache/
+.ruff_cache/
