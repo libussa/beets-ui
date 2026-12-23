@@ -17,7 +17,7 @@ import { attention, type Job, type State, labels, relative, timestamp, title, us
 import { Art, aside, Badge, description, JobDetails } from './Details'
 import { Removals } from './Delete'
 import { Dialog, Empty } from './Dialog'
-import { RetryAll } from './Accept'
+import { RestoreAll, RetryAll } from './Accept'
 import { Library } from './Library'
 import './styles.css'
 
@@ -258,6 +258,9 @@ function Browser({ data, page, item }: { data: State; page: Page; item?: string 
           )}
           {!inbox && data.removals.length > 0 && <Removals removals={data.removals} />}
           {inbox && section === 'Needs attention' && accepted && <RetryAll jobs={visible} />}
+          {inbox && (section === 'Ignored' || section === 'Deferred') && (
+            <RestoreAll key={section} jobs={visible} />
+          )}
           {visible.length === 0 && (
             <Empty
               search={query}

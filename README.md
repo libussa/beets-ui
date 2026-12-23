@@ -63,7 +63,7 @@ The service has no login. Keep it private behind Traefik and oauth2-proxy.
   **Defer for a week** also brings it back after seven days. Repeat attempts
   on the same files stay hidden, unless one leaves a partial import or an
   unknown outcome. Find both in their own tabs and use **Move back to
-  inbox** to restore one. No worker is needed. With one, its automatic
+  inbox** to restore one, or **Move back all** for those listed. No worker is needed. With one, its automatic
   lookups also stop until then. Nothing is deleted, and the watcher can
   still import the album if it sees the folder again.
 - **Activity** retains earlier attempts and successful imports. Filter by

@@ -27,11 +27,15 @@ export async function request(
   operation: 'accept' | 'as-is' | 'retry' | 'decision',
   body?: object,
 ): Promise<string> {
-  const unclear = operation === 'decision' ? unsaved : unknown
+  const answer = await post(`/api/jobs/${job.id}/${operation}`, body, operation === 'decision' ? unsaved : unknown)
+  return answer.attempt
+}
+
+async function post(url: string, body: object | undefined, unclear: string) {
   let answer: { attempt: string; detail: string }
   let ok: boolean
   try {
-    const response = await fetch(`/api/jobs/${job.id}/${operation}`, {
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Beets-UI': '1' },
       body: body && JSON.stringify(body),
@@ -42,7 +46,7 @@ export async function request(
     throw Error(unclear)
   }
   if (!ok) throw Error(errors[answer.detail] || unclear)
-  return answer.attempt
+  return answer
 }
 
 /** Reads a release link or ID. Links to a release group or recording do not count. */
@@ -114,42 +118,61 @@ export function Retry({ job, requested }: { job: Job; requested: (attempt: strin
 
 const waiting = ['missed', 'provider_failure', 'interrupted', 'historical_skip']
 
-/** Matches every album that was never looked up, or whose lookup failed. */
-export function RetryAll({ jobs }: { jobs: Job[] }) {
-  const [done, setDone] = useState<number>()
+/** Sends the same request for every album listed, one after the other. */
+function All({ jobs, text, label, send }: { jobs: Job[]; text: string; label: string; send: (job: Job) => Promise<unknown> }) {
+  const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const found = jobs.filter((job) => job.retryable && waiting.includes(job.reason || ''))
-  async function send() {
+  async function start() {
+    setSending(true)
     setError('')
     let failed = ''
-    for (const [index, job] of found.entries()) {
-      setDone(index)
+    for (const job of jobs) {
       try {
-        await request(job, 'retry')
+        await send(job)
       } catch (problem) {
         failed = (problem as Error).message
         // The others would meet the same problem.
-        if (failed === errors.worker_unavailable || failed === unknown) break
+        if ([errors.worker_unavailable, unknown, unsaved].includes(failed)) break
       }
     }
     setError(failed)
-    setDone(undefined)
+    setSending(false)
   }
-  if (found.length < 2 && done === undefined && !error) return null
+  if (jobs.length < 2 && !sending && !error) return null
   return (
-    <div className="retry-all">
-      <span>
-        {error ||
-          (done === undefined
-            ? `${found.length} albums are not matched yet. Matching never imports.`
-            : 'Asking the importer to match them…')}
-      </span>
-      {found.length > 0 && (
-        <button className="action" disabled={done !== undefined} onClick={send}>
-          <RefreshCw size={14} /> {done === undefined ? `Match all ${found.length}` : 'Requesting…'}
+    <div className="bulk">
+      <span>{error || text}</span>
+      {jobs.length > 0 && (
+        <button className="action" disabled={sending} onClick={start}>
+          {sending ? 'Requesting…' : `${label} ${jobs.length}`}
         </button>
       )}
     </div>
+  )
+}
+
+/** Matches every album that was never looked up, or whose lookup failed. */
+export function RetryAll({ jobs }: { jobs: Job[] }) {
+  const found = jobs.filter((job) => job.retryable && waiting.includes(job.reason || ''))
+  return (
+    <All
+      jobs={found}
+      text={`${found.length} albums are not matched yet. Matching never imports.`}
+      label="Match all"
+      send={(job) => request(job, 'retry')}
+    />
+  )
+}
+
+/** Brings every ignored or deferred album listed back to the inbox. */
+export function RestoreAll({ jobs }: { jobs: Job[] }) {
+  return (
+    <All
+      jobs={jobs}
+      text="Search to bring back only some of them."
+      label="Move back all"
+      send={(job) => request(job, 'decision', { choice: null })}
+    />
   )
 }
 

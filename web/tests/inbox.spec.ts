@@ -339,7 +339,7 @@ test('match everything that was never matched, and stop when the worker is down'
     return route.fulfill({ status, json: { attempt: 'x', detail: 'worker_unavailable' } })
   })
   await page.goto('/')
-  const bar = page.locator('.retry-all')
+  const bar = page.locator('.bulk')
   await bar.getByRole('button', { name: 'Match all 3' }).click()
   await expect(bar).toContainText('The importer is not running')
   expect(sent).toHaveLength(1)
@@ -349,4 +349,28 @@ test('match everything that was never matched, and stop when the worker is down'
   expect(new Set(sent).size).toBe(3)
   await expect(bar).toContainText('3 albums are not matched yet')
   await page.screenshot({ path: 'test-results/all.png' })
+})
+
+test('bring back the ignored albums that a search shows', async ({ page }) => {
+  await page.goto('/')
+  const details = page.getByRole('complementary')
+  const ignored = page.getByRole('button', { name: /^Ignored/ })
+  const names: string[] = []
+  for (const count of [1, 2]) {
+    names.push(await page.locator('.row strong').first().innerText())
+    await page.locator('.row').first().click()
+    await details.getByRole('button', { name: /^(Ignore|Keep existing)$/ }).click()
+    await expect(ignored).toContainText(String(count))
+  }
+  await ignored.click()
+  const bar = page.locator('.bulk')
+  await expect(bar.getByRole('button', { name: 'Move back all 2' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/ignored.png' })
+  await page.getByLabel('Search').fill(names[0])
+  await expect(bar).toHaveCount(0)
+  await page.getByLabel('Search').fill('')
+  await bar.getByRole('button').click()
+  await expect(ignored).toContainText('0')
+  await page.getByRole('button', { name: /^Needs attention/ }).click()
+  for (const name of names) await expect(page.getByRole('button', { name }).first()).toBeVisible()
 })
