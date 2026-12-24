@@ -1486,10 +1486,17 @@ def deletion():
     folder["Kept"].chmod(0o700)
     assert file_hashes(Path("/music")) == remaining("Gone") and albums() == 4
 
-    # Another program is writing to the library.
+    # Another program reads the library for longer than Beets would wait. No file
+    # goes before it is done, even if the worker's process does not survive.
     with closing(sqlite3.connect(config / "test.db")) as busy:
+        busy.execute("BEGIN")
+        busy.execute("SELECT id FROM albums").fetchone()
         key = delete(album["Kept"])[1]
-        busy.execute("BEGIN IMMEDIATE")
+        time.sleep(8)
+        report = json.loads((feed / f"{key}.json").read_bytes())
+        assert report["history"][-1]["status"] == "deleting"
+        assert file_hashes(Path("/music")) == remaining("Gone")
+        subprocess.run(["pkill", "-KILL", "-f", f"run {key}"], check=True)
         assert deleted(key)[:2] == ("failed", "nothing_deleted")
 
     # Killed or failed halfway. The album stays listed, so it can be deleted again.
@@ -1513,8 +1520,12 @@ def deletion():
         assert not folder[name].exists()
     assert file_hashes(Path("/music")) == remaining("Gone", "Killed", "Stuck", "Halted")
 
+    with closing(sqlite3.connect(config / "test.db")) as busy:
+        busy.execute("BEGIN")
+        busy.execute("SELECT id FROM albums").fetchone()
+        key = delete(album["Kept"])[1]
+        time.sleep(8)
     # Finished, but another album took the ID before a new worker could look.
-    key = delete(album["Kept"])[1]
     path = feed / f"{key}.json"
     report = deleted(key)[3]
     assert report["history"][-1]["status"] == "deleted" and albums() == 0

@@ -44,6 +44,8 @@ DECISIONS = {"accept": "manual", "as-is": "as-is", "retry": None}
 # Only the worker itself asks for this one, for a new download.
 WATCH = "watch"
 
+WAIT = 60  # Seconds for the library to be free
+
 
 class ReviewSession(ImportSession):
     def __init__(self, lib, job):
@@ -174,6 +176,10 @@ class ReviewSession(ImportSession):
 def run(lib, key):
     """Handle one queued request. Runs in its own process, holding the lock."""
     fcntl.flock(int(os.environ["BEETS_UI_LOCK_FD"]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    # SQLite does not queue a writer. While the UI reads one album after another,
+    # it can take longer than the 5 seconds that Beets waits.
+    lib.timeout = WAIT  # For the threads of an import
+    lib._connection().execute(f"PRAGMA busy_timeout = {WAIT * 1000}")
     if key.startswith(removal.PREFIX):
         return removal.run(lib, key, {f for job in attempts() for f in covers(job)})
     if key.startswith(tasks.COVER):

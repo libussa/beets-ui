@@ -140,6 +140,8 @@ def run(lib, key, sources):
         config["clutter"] = JUNK
     with lib.transaction():
         try:
+            # Not once the files are gone, when it could still be refused.
+            lib._connection().execute("BEGIN EXCLUSIVE")
             album.remove(delete=True)
         except Exception:
             # Beets would commit half of it. Keep the album, to delete it again.
